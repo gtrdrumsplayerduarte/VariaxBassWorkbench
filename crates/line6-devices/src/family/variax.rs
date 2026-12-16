@@ -59,6 +59,9 @@ pub fn member_name(member: u16) -> &'static str {
     match member {
         0 => "Variax 500/700",
         4 => "Variax 300/600",
+        // #620: the bass members use the names in supported-devices.txt.
+        2 => "Variax Bass",
+        6 => "Variax Bass 705",
         _ => "Variax (unknown member)",
     }
 }
@@ -1556,6 +1559,26 @@ pub(crate) mod tests {
     }
 
     use VariaxRequest::*;
+
+    /// #620: synthetic identity replies with the published bass member ids
+    /// and made-up versions. The family stays 0x0007, like the guitars.
+    #[test]
+    fn bass_members_have_their_names() {
+        for (member, expected) in [
+            (0, "Variax 500/700"),
+            (2, "Variax Bass"),
+            (4, "Variax 300/600"),
+            (6, "Variax Bass 705"),
+            (1, "Variax (unknown member)"),
+            (5, "Variax (unknown member)"),
+        ] {
+            let mut reply = VARIAX_600;
+            reply[10] = member;
+            let identity = crate::identity::Identity::parse(&reply).unwrap();
+            assert_eq!(identity.family, IDENTITY_FAMILY);
+            assert_eq!(member_name(identity.member), expected, "member {member}");
+        }
+    }
 
     #[test]
     fn standalone_editor_session_sends_only_the_existing_guitar_messages() {

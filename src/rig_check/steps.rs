@@ -677,6 +677,8 @@ fn variax_identity(ctx: &mut Ctx<'_>) -> Result<(), String> {
     let model = match identity.member {
         0 => "Variax 500/700 (the identity does not tell them apart)",
         4 => "Variax 300/600 (the identity does not tell them apart)",
+        2 => "Variax Bass",
+        6 => "Variax Bass 705",
         _ => "Variax (unknown member)",
     };
     ctx.rec
