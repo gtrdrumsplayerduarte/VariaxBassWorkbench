@@ -7,6 +7,7 @@
 //! backup.
 
 pub mod backup;
+pub mod bass;
 pub mod diagnostic;
 pub mod driver;
 pub mod editor_library;
