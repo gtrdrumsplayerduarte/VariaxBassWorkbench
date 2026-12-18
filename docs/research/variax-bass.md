@@ -8,8 +8,10 @@ contributor. The firmware archive and its disassembly stay local and are not
 committed. The standalone editor, the full lab notebook and the listening-test
 scripts are public at
 [gtrdrumsplayerduarte/Variax-Bass-Workbench](https://github.com/gtrdrumsplayerduarte/Variax-Bass-Workbench)
-(MIT). The guitar pages, mainly [firmware-variax-dispatch.md](firmware-variax-dispatch.md)
-and the DSP word map, were the starting reference.
+(MIT). That is a separate project: this repository has not reviewed or
+endorsed it, and it can write to the bass. The guitar pages, mainly
+[firmware-variax-dispatch.md](firmware-variax-dispatch.md) and the
+[DSP word map](../reference/dsp-word-map.md), were the starting reference.
 
 Labels: **confirmed** = observed on the bass; for sound, heard in a blind test
 whose hidden unchanged control sounded identical. **Code** = static reading of
@@ -68,7 +70,8 @@ PE4, so a power cycle is advisable after an interrupted read. **Code.**
 
 ## Model block
 
-1275 words on the 705 (1265 on the 700). Word 1274 = sum of words 0–1273
+1275 words on the 705 (confirmed). 1265 on the 700 (code: read from the 2.05
+firmware's slot routines, never seen on a 700). The last word = sum of the others
 mod 2^24. Name: 18 characters in words 1266–1271, three bytes per word,
 big-endian. "Float pair" = (exponent, mantissa), value =
 mantissa / 2^23 × 2^(exponent − 0x80).
