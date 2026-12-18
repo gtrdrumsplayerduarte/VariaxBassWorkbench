@@ -87,6 +87,11 @@ impl fmt::Display for BassSlot {
     }
 }
 
+/// Opcodes that reach firmware load, flash programming from sector 0 or the
+/// erase of every model sector on the bass. No message built by this module
+/// may carry one of them (see `docs/research/variax-bass.md`).
+pub const FORBIDDEN_OPCODES: [u8; 4] = [0x60, 0x62, 0x63, 0x67];
+
 /// Opcode 0x44 read request. It never programs or erases flash.
 pub fn read_request(slot: BassSlot) -> [u8; 9] {
     [
@@ -163,6 +168,15 @@ impl BassBlock {
             slot,
             words,
         };
+        if member == MEMBER_BASS_705 {
+            let name = block.name_bytes();
+            // Control bytes and 0xFF never appear in a stored name; an all-0xFF
+            // name is the signature of an erased or misread block. Other
+            // Latin-1 bytes are kept: editors may have written them.
+            if name.iter().any(|&b| b < 0x20 || b == 0x7f || b == 0xff) {
+                return Err("Variax Bass block name contains control or 0xFF bytes.".into());
+            }
+        }
         let (computed, stored) = block.checksum();
         if computed != stored {
             return Err(format!(
@@ -184,23 +198,45 @@ impl BassBlock {
         (computed, *stored)
     }
 
-    /// The stored name on the 705, trailing spaces removed.
+    fn name_bytes(&self) -> Vec<u8> {
+        self.words[NAME_WORD_705..NAME_WORD_705 + NAME_CHARS / 3]
+            .iter()
+            .flat_map(|w| w.to_be_bytes()[1..].to_vec())
+            .collect()
+    }
+
+    /// The stored name on the 705 (Latin-1), trailing spaces removed.
     pub fn name(&self) -> Option<String> {
         if self.member != MEMBER_BASS_705 {
             return None;
         }
-        let bytes: Vec<u8> = self.words[NAME_WORD_705..NAME_WORD_705 + NAME_CHARS / 3]
-            .iter()
-            .flat_map(|w| w.to_be_bytes()[1..].to_vec())
-            .collect();
         Some(
-            bytes
+            self.name_bytes()
                 .iter()
                 .map(|&b| char::from(b))
                 .collect::<String>()
                 .trim_end()
                 .to_string(),
         )
+    }
+
+    /// Re-encode as the 0x45 reply the bass sends for this slot. Decoding a
+    /// reply and re-encoding it gives the same bytes.
+    pub fn encode_reply(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(9 + self.words.len() * 6);
+        out.extend_from_slice(&HEADER);
+        out.extend_from_slice(&[self.member as u8, 0x45, self.slot.0]);
+        for &w in &self.words {
+            out.extend((0..6).map(|k| ((w >> (4 * k)) & 0x0f) as u8));
+        }
+        out.push(0xf7);
+        out
+    }
+
+    /// Typed access to the words the research page marks confirmed. Only the
+    /// 705 layout is confirmed; the 700 returns `None`.
+    pub fn confirmed(&self) -> Option<ConfirmedWords<'_>> {
+        (self.member == MEMBER_BASS_705).then_some(ConfirmedWords(&self.words))
     }
 
     /// Backup bytes: three little-endian bytes per word, as the standalone
@@ -222,6 +258,82 @@ impl BassBlock {
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], 0]))
             .collect();
         Self::from_words(member, slot, words)
+    }
+}
+
+/// The 705 words marked confirmed in `docs/research/variax-bass.md`.
+#[derive(Clone, Copy, Debug)]
+pub struct ConfirmedWords<'a>(&'a [u32]);
+
+impl ConfirmedWords<'_> {
+    /// Word 1: block enables.
+    pub fn enables(self) -> u32 {
+        self.0[1]
+    }
+
+    /// Word 1 bit 0x20: the pickup model is on (cleared = raw piezo).
+    pub fn pickup_model_on(self) -> bool {
+        self.0[1] & 0x20 != 0
+    }
+
+    /// Word 1 bit 0x2000: the fretless/synth block (568–733) is on.
+    pub fn fretless_synth_block_on(self) -> bool {
+        self.0[1] & 0x2000 != 0
+    }
+
+    /// Word 1 bits 0x10, 0x080000 and 0x008000: the octave engine is on.
+    pub fn octave_engine_on(self) -> bool {
+        self.0[1] & 0x08_8010 == 0x08_8010
+    }
+
+    /// Words 30–34: pickup aperture per string, shared by both states.
+    pub fn aperture(self) -> [u32; 5] {
+        std::array::from_fn(|i| self.0[30 + i])
+    }
+
+    /// Word 36, low 16 bits: Bass knob value.
+    pub fn bass_knob(self) -> u32 {
+        self.0[36] & 0xffff
+    }
+
+    /// Word 36 bit 0x010000: boost/cut knob mode.
+    pub fn boost_cut_knobs(self) -> bool {
+        self.0[36] & 0x01_0000 != 0
+    }
+
+    /// Words 563–567: per-string model output level, strings B G D A E.
+    pub fn string_levels(self) -> [u32; 5] {
+        std::array::from_fn(|i| self.0[563 + i])
+    }
+
+    /// Word 734: synth engine on.
+    pub fn synth_on(self) -> bool {
+        self.0[734] != 0
+    }
+
+    /// Words 735 and 736: oscillator A and B waveform (1–4).
+    pub fn synth_waveforms(self) -> [u32; 2] {
+        [self.0[735], self.0[736]]
+    }
+
+    /// Words 737–740: synth response time (string attack on ACOUSTIC).
+    pub fn response_time(self) -> [u32; 4] {
+        std::array::from_fn(|i| self.0[737 + i])
+    }
+
+    /// Words 797–804 and 807–808: octave voice delays in samples; 1 = off.
+    pub fn octave_delays(self) -> [u32; 10] {
+        std::array::from_fn(|i| self.0[if i < 8 { 797 + i } else { 799 + i }])
+    }
+
+    /// Word 1264: stored Treble.
+    pub fn treble(self) -> u32 {
+        self.0[1264]
+    }
+
+    /// Word 1265: stored Blend, 0 neck to 255 bridge.
+    pub fn blend(self) -> u32 {
+        self.0[1265]
     }
 }
 
