@@ -55,7 +55,7 @@ pub fn write_into(
     let mut sums = String::new();
     let mut index = format!(
         "Variax 500/700 read-only backup (editable programs, {} bytes each, checksum verified)\n\
-         Read at {when} UTC\nIdentity reply: {}\nPrograms: {}/60\n",
+         Read at {when}\nIdentity reply: {}\nPrograms: {}/60\n",
         PROGRAM_BYTES,
         identity_reply
             .iter()
