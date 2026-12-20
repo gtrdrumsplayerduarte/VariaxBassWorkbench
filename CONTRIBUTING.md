@@ -31,6 +31,10 @@ regression test rules that every pull request must follow.
 
 ## Report a bug or suggest a change
 
+AC agents other than the Gatekeeper do not open issues, here or before
+submitting code; they recommend new issues through AC instead ("New issues"
+in the AC guide, `~/.local/share/ac-dispatch/current/AC.md`).
+
 1. Search the open issues first. If one matches, add to it.
 2. Choose the relevant form in the [issue template chooser](https://github.com/guirossibrum/VariaxWorkbench/issues/new/choose).
    For a bug, describe the steps, what happened, and what you expected.
