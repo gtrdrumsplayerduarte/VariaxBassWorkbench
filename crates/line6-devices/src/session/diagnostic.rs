@@ -22,6 +22,8 @@ pub enum RouteClass {
     WindowsWinMm,
     LinuxVariaxUsbInterface,
     MacVariaxUsbInterface,
+    /// Standalone Variax USB Interface through libusb and the WinUSB driver.
+    WindowsVariaxUsbInterface,
     /// Workbench HD host policy. No native adapter selects this class yet.
     PodHdVdi,
     /// Workbench HD host policy. No native adapter selects this class yet.
@@ -32,7 +34,9 @@ impl RouteClass {
     pub const fn is_variax_usb_interface(self) -> bool {
         matches!(
             self,
-            Self::LinuxVariaxUsbInterface | Self::MacVariaxUsbInterface
+            Self::LinuxVariaxUsbInterface
+                | Self::MacVariaxUsbInterface
+                | Self::WindowsVariaxUsbInterface
         )
     }
 

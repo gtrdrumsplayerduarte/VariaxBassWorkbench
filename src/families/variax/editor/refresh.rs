@@ -58,7 +58,10 @@ struct Capture {
 }
 
 #[cfg_attr(
-    any(test, not(any(target_os = "linux", target_os = "macos"))),
+    any(
+        test,
+        not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
+    ),
     allow(dead_code)
 )]
 enum CapturePlayback {
@@ -133,14 +136,17 @@ enum ReadKind {
     Checked,
     Transfer(
         #[cfg_attr(
-            any(test, not(any(target_os = "linux", target_os = "macos"))),
+            any(
+                test,
+                not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
+            ),
             allow(dead_code)
         )]
         Box<Transfer>,
     ),
     Connection {
         #[cfg_attr(
-            not(any(test, target_os = "linux", target_os = "macos")),
+            not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")),
             allow(dead_code)
         )]
         preferences: Option<PathBuf>,
@@ -405,7 +411,7 @@ impl Refresh {
         let thread = std::thread::Builder::new()
             .name("variax-refresh".into())
             .spawn(move || {
-                #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+                #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
                 if let Some(result) = read_on_companion(
                     &attachment,
                     &worker_stop,
@@ -417,7 +423,10 @@ impl Refresh {
                     return result;
                 }
                 if let Some(acquired) = worker_acquired.as_deref() {
-                    #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+                    #[cfg(all(
+                        not(test),
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    ))]
                     return worker_trace.observe_device(|| {
                         read_library_with_wait(
                             &attachment,
@@ -427,10 +436,16 @@ impl Refresh {
                             &kind,
                         )
                     });
-                    #[cfg(any(test, not(any(target_os = "linux", target_os = "macos"))))]
+                    #[cfg(any(
+                        test,
+                        not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
+                    ))]
                     acquired.store(true, Ordering::Release);
                 }
-                #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+                #[cfg(all(
+                    not(test),
+                    any(target_os = "linux", target_os = "macos", target_os = "windows")
+                ))]
                 if !matches!(*kind, ReadKind::Checked) {
                     return worker_trace.observe_device(|| {
                         read_library_with_wait(
@@ -442,7 +457,10 @@ impl Refresh {
                         )
                     });
                 }
-                #[cfg(any(test, not(any(target_os = "linux", target_os = "macos"))))]
+                #[cfg(any(
+                    test,
+                    not(any(target_os = "linux", target_os = "macos", target_os = "windows"))
+                ))]
                 if matches!(*kind, ReadKind::Transfer(_)) {
                     return Err("No Variax librarian transfer adapter is available.".into());
                 }
@@ -1424,7 +1442,7 @@ fn with_release_error(message: String, release_error: Option<String>) -> String 
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn read_failure(error: variax::backup::RefreshError, usb_release: Option<String>) -> ReadFailure {
     use variax::backup::RefreshError;
 
@@ -1463,7 +1481,7 @@ fn read_failure(error: variax::backup::RefreshError, usb_release: Option<String>
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn combine_releases(bridge: Option<String>, usb: Option<String>) -> Option<String> {
     match bridge {
         Some(message) => Some(with_release_error(message, usb)),
@@ -1471,7 +1489,7 @@ fn combine_releases(bridge: Option<String>, usb: Option<String>) -> Option<Strin
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn read_on_companion(
     attachment: &Attachment,
     stop: &Arc<AtomicBool>,
@@ -1578,12 +1596,18 @@ fn read_on_companion(
     }
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", target_os = "windows"),
+    not(test)
+))]
 fn read_library(attachment: &Attachment, stop: &AtomicBool, progress: &AtomicUsize) -> ReadResult {
     read_library_with_wait(attachment, stop, progress, None, &ReadKind::Checked)
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", target_os = "windows"),
+    not(test)
+))]
 fn read_library_with_wait(
     attachment: &Attachment,
     stop: &AtomicBool,
@@ -1603,7 +1627,7 @@ fn read_library_with_wait(
     )
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn with_checked_direct_fallback<G, T>(
     attachment: &Attachment,
     acquire: impl FnOnce() -> Result<G, String>,
@@ -1618,7 +1642,10 @@ fn with_checked_direct_fallback<G, T>(
     open(rig)
 }
 
-#[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "macos", target_os = "windows"),
+    not(test)
+))]
 fn read_library_on(
     rig: &line6_devices::device_lock::DeviceLock,
     attachment: &Attachment,
@@ -1708,12 +1735,12 @@ fn read_library_on(
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 struct SweepPolicy {
     allow_edit_buffer: bool,
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl line6_devices::gate::GatePolicy for SweepPolicy {
     fn allows(&self, operation: line6_devices::gate::Operation) -> bool {
         use line6_devices::gate::Operation;
@@ -1729,7 +1756,7 @@ impl line6_devices::gate::GatePolicy for SweepPolicy {
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn read_connection_exchange<L: line6_devices::session::Link>(
     link: L,
     progress: &AtomicUsize,
@@ -1796,7 +1823,7 @@ fn read_connection_exchange<L: line6_devices::session::Link>(
     (result, cleanup_failed)
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn read_sweep_exchange<L: line6_devices::session::Link>(
     rig: &line6_devices::device_lock::DeviceLock,
     link: L,
@@ -1853,7 +1880,10 @@ fn read_sweep_exchange<L: line6_devices::session::Link>(
     (result, cleanup_failed)
 }
 
-#[cfg(any(not(any(target_os = "linux", target_os = "macos")), test))]
+#[cfg(any(
+    not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+    test
+))]
 fn read_library(_: &Attachment, _: &AtomicBool, _: &AtomicUsize) -> ReadResult {
     Err("This build cannot open a USB device for Variax Refresh.".into())
 }

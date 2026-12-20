@@ -281,7 +281,20 @@ impl<Rig> UsbInterfaceLink<Rig> {
                 macos::check_interfaces(|number| self.handle.kernel_driver_active(number))
             }
         })?;
-        #[cfg(not(target_os = "macos"))]
+        // WinUSB has no kernel driver to detach: libusb can only open the
+        // device when WinUSB is its function driver. Only the standalone
+        // Variax USB Interface is offered on this route.
+        #[cfg(target_os = "windows")]
+        observe_usb(self.route, Boundary::UsbDriverCheck, || {
+            if self.route.is_variax_usb_interface() {
+                Ok(())
+            } else {
+                Err(String::from(
+                    "Only the Variax USB Interface is supported through WinUSB on Windows.",
+                ))
+            }
+        })?;
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             let interface = self.spec.interface;
             let driver_active = observe_usb(self.route, Boundary::UsbDriverCheck, || {

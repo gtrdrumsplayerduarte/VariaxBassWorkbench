@@ -330,8 +330,17 @@ impl Worker {
     }
 }
 
-#[cfg(any(target_os = "linux", test, all(feature = "usb", target_os = "macos")))]
+#[cfg(any(
+    target_os = "linux",
+    test,
+    all(feature = "usb", any(target_os = "macos", target_os = "windows"))
+))]
 pub(super) fn platform() -> Option<Identify> {
+    // Windows offers only the standalone Variax USB Interface, which the
+    // worker dispatches before this function. A PODxt bridge stays offline.
+    #[cfg(all(feature = "usb", target_os = "windows", not(test)))]
+    return (!variax_workbench::hardware_gates::WINDOWS_VARIAX_USB_INTERFACE_LOCKED)
+        .then_some(windows_podxt_unavailable as Identify);
     #[cfg(all(feature = "usb", target_os = "linux", not(test)))]
     return Some(linux::identify);
     #[cfg(all(feature = "usb", target_os = "macos", not(test)))]
@@ -340,6 +349,23 @@ pub(super) fn platform() -> Option<Identify> {
     });
     #[cfg(any(test, not(feature = "usb")))]
     None
+}
+
+#[cfg(all(feature = "usb", target_os = "windows", not(test)))]
+fn windows_podxt_unavailable(
+    _: &Job,
+    _: &AtomicBool,
+    _: Option<&TraceOperation>,
+    _: &TraceOperation,
+    _: &mpsc::Sender<StartupReport>,
+    _: Option<&AtomicBool>,
+) -> Outcome {
+    Outcome::Finished {
+        pod_firmware: None,
+        guitar: Guitar::Unavailable(
+            "Only the Variax USB Interface is supported on Windows.".into(),
+        ),
+    }
 }
 
 #[cfg(all(feature = "usb", any(test, target_os = "macos")))]
@@ -912,7 +938,7 @@ fn startup_recovers_an_unbound_driver_once_before_guitar_identity() {
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 pub(super) fn identify_standalone(job: &Job, cancel: &AtomicBool) -> Outcome {
     use line6_devices::device_lock::{FollowDeviceLock, LockError};

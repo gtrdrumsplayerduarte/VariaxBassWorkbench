@@ -114,7 +114,9 @@ impl RouteClass {
                 podxt_midi: Some(PodxtMidi::UsbInterface0),
                 ..RouteCaps::UNSUPPORTED
             },
-            Self::LinuxVariaxUsbInterface => RouteCaps {
+            // WinUSB exposes the same exact bus/port/address attachment that
+            // the Linux route verifies, so the Windows route reuses its modes.
+            Self::LinuxVariaxUsbInterface | Self::WindowsVariaxUsbInterface => RouteCaps {
                 working_buffer_read: true,
                 library_sync: Some(LibrarySyncMode::Scoped),
                 variax_library_refresh: Some(LibraryRefreshMode::VerifiedAttachment),

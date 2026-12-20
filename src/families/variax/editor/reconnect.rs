@@ -23,7 +23,7 @@ pub(super) struct Probe {
 }
 
 #[cfg_attr(
-    not(any(test, target_os = "linux", target_os = "macos")),
+    not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")),
     allow(dead_code)
 )]
 struct PendingSend {
@@ -134,7 +134,7 @@ impl VariaxEditor {
         trace.variax_reconnect(variax_workbench::session_log::VariaxReconnectCase::ProgramUnknown);
     }
 
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub(super) fn poll_same_guitar_reconnect(
         &mut self,
         ctx: &egui::Context,
@@ -318,7 +318,7 @@ impl VariaxEditor {
         ReconnectProgress::Complete
     }
 
-    #[cfg(not(any(test, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")))]
     pub(super) fn poll_same_guitar_reconnect(
         &mut self,
         _ctx: &egui::Context,

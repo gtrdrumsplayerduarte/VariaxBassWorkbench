@@ -1,6 +1,6 @@
 //! Attachment-scoped adapter for the shared Workbench procedures.
 use super::PresetFile;
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 use super::{
     diagnostics::{Disposition, Operation},
     held::{Held, RECONNECTING},
@@ -13,7 +13,7 @@ use line6_devices::session::Session;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
 use variax_workbench::variax_device_sync::{Report, Target, sync_on};
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 use {
     line6_devices::family::variax::procedures,
     variax_workbench::variax_device_sync::model_from_metadata,
@@ -28,7 +28,7 @@ fn get_on<L: line6_devices::session::Link>(
     model_from_metadata(metadata)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 use {
     line6_devices::family::variax,
     std::{
@@ -44,7 +44,7 @@ use {
     },
 };
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
         return Err("Variax edit-buffer operation cancelled.".into());
@@ -52,12 +52,12 @@ fn check_cancel(cancel: &AtomicBool) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 pub(super) struct EditorDevice {
     preferences: Option<PathBuf>,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 impl EditorDevice {
     pub(super) fn new(preferences: Option<&Path>) -> Self {
         Self {
@@ -88,7 +88,7 @@ impl EditorDevice {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 impl EditBufferDevice for EditorDevice {
     fn supports_get(&self, attachment: &Attachment) -> bool {
         attachment.route_class().working_buffer_read()

@@ -28,6 +28,8 @@ const REQUEST: u8 = 0x67;
 pub(super) const fn route() -> RouteClass {
     if cfg!(target_os = "macos") {
         RouteClass::MacVariaxUsbInterface
+    } else if cfg!(target_os = "windows") {
+        RouteClass::WindowsVariaxUsbInterface
     } else {
         RouteClass::LinuxVariaxUsbInterface
     }
@@ -73,8 +75,8 @@ fn check_platform() -> Result<(), String> {
     if cfg!(test) {
         return Err("Test builds do not enumerate or open USB devices.".into());
     }
-    if !cfg!(any(target_os = "linux", target_os = "macos")) {
-        return Err("The Variax USB Interface route requires Linux or macOS.".into());
+    if !cfg!(any(target_os = "linux", target_os = "macos", target_os = "windows")) {
+        return Err("The Variax USB Interface route requires Linux, macOS or Windows.".into());
     }
     Ok(())
 }

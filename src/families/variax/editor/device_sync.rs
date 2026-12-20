@@ -13,11 +13,11 @@ use std::{
     time::Duration,
 };
 use variax_workbench::ui::interaction::button_input;
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 use variax_workbench::variax_device_sync::TaskPlayback;
 pub(super) use variax_workbench::variax_device_sync::{Action, Report};
 use variax_workbench::variax_device_sync::{BankTarget, Batch, Target, bank_name_store_refusal};
-#[cfg(not(any(test, target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(super) struct TaskPlayback;
 
 type Position = (usize, usize);
@@ -157,7 +157,7 @@ impl Drop for DeviceSync {
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn sync_held(
     action: Action,
     attachment: &Attachment,
@@ -223,7 +223,7 @@ pub(super) fn execute(
     status: mpsc::Sender<String>,
 ) -> Report {
     match attachment.route_class().capabilities().library_sync {
-        #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+        #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
         Some(LibrarySyncMode::Held) => sync_held(
             action,
             attachment,
@@ -303,7 +303,12 @@ impl VariaxEditor {
                 .is_some_and(|attachment| {
                     match attachment.route_class().capabilities().library_sync {
                         Some(LibrarySyncMode::Scoped) => true,
-                        #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+                        #[cfg(any(
+                            test,
+                            target_os = "linux",
+                            target_os = "macos",
+                            target_os = "windows"
+                        ))]
                         Some(LibrarySyncMode::Held) => self
                             .follow
                             .held(attachment)
@@ -703,14 +708,14 @@ impl VariaxEditor {
                 });
             }
         }
-        #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+        #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
         let attachment = Attachment {
             held: self.follow.held(&attachment),
             command_trace: Some(trace.clone()),
             ..attachment
         };
         let preferences = self.preferences_path.clone();
-        #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+        #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
         let playback = if TaskPlayback::enabled() {
             let document = self
                 .document
@@ -733,7 +738,7 @@ impl VariaxEditor {
         } else {
             None
         };
-        #[cfg(not(any(test, target_os = "linux", target_os = "macos")))]
+        #[cfg(not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")))]
         let playback: Option<TaskPlayback> = None;
         let (send, status) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
