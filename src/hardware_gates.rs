@@ -110,6 +110,15 @@ pub fn run_windows_variax_interface<T>(
     run()
 }
 
+// Switch path: Variax 500/700 read-only library backup probe
+/// The owner-run `variax-electric-backup` probe reads every editable program
+/// of an electric Variax 500/700 with only the messages of the synthetic
+/// 500/700 read, and writes nothing to the guitar. Closed until the owner
+/// accepts its first hardware run. Local test builds may open it.
+pub const ELECTRIC_500_700_HARDWARE_READ_LOCKED: bool = true;
+pub const ELECTRIC_500_700_HARDWARE_READ_LOCK_REASON: &str =
+    "The Variax 500/700 read-only backup is closed pending its first owner rig test.";
+
 // Switch path: Variax checked CLI slot recall
 /// Checked CLI recall still requires native slot evidence and extra reads
 /// outside the original preset selection (#358, #389).

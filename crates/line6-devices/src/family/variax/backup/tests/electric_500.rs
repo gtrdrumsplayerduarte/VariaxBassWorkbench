@@ -185,3 +185,126 @@ fn electric_500_denied_gate_sends_nothing_and_releases() {
     assert!(result.is_err());
     assert!(released.get());
 }
+
+fn library_script(programs: &[(Preset, [u32; 1092])]) -> Script {
+    let mut script = vec![(SESSION_ON.to_vec(), vec![])];
+    for (preset, words) in programs {
+        script.push((vec![0xc0, program_number(*preset, false)], vec![]));
+        script.extend(
+            words
+                .chunks(32)
+                .enumerate()
+                .map(|(index, chunk)| program_exchange((index * 32) as u16, chunk.iter().copied())),
+        );
+    }
+    script.push((SESSION_OFF.to_vec(), vec![]));
+    script
+}
+
+fn distinct_program(index: usize) -> [u32; 1092] {
+    let mut words = fixture_words();
+    words[0] = index as u32;
+    let mut bytes = procedures::pack(&words);
+    procedures::set_firmware_checksum(&mut bytes);
+    words[1091] = u32::from_be_bytes([0, bytes[3273], bytes[3274], bytes[3275]]);
+    words
+}
+
+#[test]
+fn electric_500_library_reads_all_editable_programs_in_one_session() {
+    let programs: Vec<_> = Preset::all()
+        .enumerate()
+        .map(|(index, preset)| (preset, distinct_program(index)))
+        .collect();
+    let fake = Fake::from_bytes(DevicePath::VariaxViaPodxt, library_script(&programs));
+    let mut quiet = Quiet;
+    let mut session = Session::new(fake, &AllowAll, &mut quiet);
+    let mut seen = Vec::new();
+    let library =
+        electric_read::read_editable_library(&mut session, &identity(0), || false, |preset| {
+            seen.push(preset)
+        })
+        .unwrap();
+    session.link.assert_finished();
+    assert!(library.complete());
+    assert_eq!(seen.len(), 60);
+    for ((preset, program), (expected_preset, words)) in library.programs.iter().zip(&programs) {
+        assert_eq!(preset, expected_preset);
+        assert_eq!(**program, procedures::pack(words));
+    }
+}
+
+#[test]
+fn electric_500_library_sends_only_session_program_change_and_span_reads() {
+    let programs: Vec<_> = Preset::all()
+        .take(2)
+        .enumerate()
+        .map(|(index, preset)| (preset, distinct_program(index)))
+        .collect();
+    // Stop after two presets: the third program change is never sent.
+    let fake = Fake::from_bytes(DevicePath::VariaxViaPodxt, library_script(&programs));
+    let mut quiet = Quiet;
+    let mut session = Session::new(fake, &AllowAll, &mut quiet);
+    let count = Cell::new(0);
+    let library = electric_read::read_editable_library(
+        &mut session,
+        &identity(0),
+        || count.get() >= 2,
+        |_| count.set(count.get() + 1),
+    )
+    .unwrap();
+    session.link.assert_finished();
+    assert_eq!(library.programs.len(), 2);
+    assert!(!library.complete());
+    for sent in &session.sent {
+        let message = sent.as_slice();
+        assert!(
+            message == SESSION_ON
+                || message == SESSION_OFF
+                || message.first() == Some(&0xc0)
+                || message.get(6) == Some(&0x3c),
+            "unexpected message {message:02x?}"
+        );
+    }
+}
+
+#[test]
+fn electric_500_library_keeps_read_programs_when_a_checksum_fails() {
+    let mut programs: Vec<_> = Preset::all()
+        .take(3)
+        .enumerate()
+        .map(|(index, preset)| (preset, distinct_program(index)))
+        .collect();
+    programs[2].1[5] ^= 1;
+    let fake = Fake::from_bytes(DevicePath::VariaxViaPodxt, library_script(&programs));
+    let mut quiet = Quiet;
+    let mut session = Session::new(fake, &AllowAll, &mut quiet);
+    let library =
+        electric_read::read_editable_library(&mut session, &identity(0), || false, |_| {})
+            .unwrap();
+    session.link.assert_finished();
+    assert_eq!(library.programs.len(), 2);
+    let stopped = library.stopped.unwrap();
+    assert!(stopped.contains("checksum"), "{stopped}");
+}
+
+#[test]
+fn electric_500_library_refuses_other_members_and_closed_gates_sending_nothing() {
+    let mut quiet = Quiet;
+    for member in [1, 4, 6] {
+        let fake = Fake::from_bytes(DevicePath::VariaxViaPodxt, vec![]);
+        let mut session = Session::new(fake, &AllowAll, &mut quiet);
+        assert!(
+            electric_read::read_editable_library(&mut session, &identity(member), || false, |_| {})
+                .is_err()
+        );
+        assert!(session.sent.is_empty());
+    }
+    let fake = Fake::from_bytes(DevicePath::VariaxViaPodxt, vec![]);
+    let mut session = Session::new(fake, &crate::gate::AllClosed, &mut quiet);
+    assert!(
+        electric_read::read_editable_library(&mut session, &identity(0), || false, |_| {})
+            .is_err()
+    );
+    assert!(session.sent.is_empty());
+}

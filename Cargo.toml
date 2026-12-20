@@ -45,6 +45,11 @@ name = "variax-reso5-test"
 path = "tools/reso5-test/main.rs"
 required-features = ["owner-reso5-test"]
 
+[[bin]]
+name = "variax-electric-backup"
+path = "tools/electric-backup/main.rs"
+required-features = ["owner-electric-backup"]
+
 [features]
 # The app opened from a normal build includes the identity check for any user.
 # `gui` alone still does not link USB. Turning default features off leaves step 2 off.
@@ -64,6 +69,8 @@ usb = ["dep:rusb", "line6-devices/usb"]
 
 # The bounded owner-run probe is built separately from the normal application.
 owner-reso5-test = ["usb"]
+# The read-only Variax 500/700 backup probe, built separately like reso5-test.
+owner-electric-backup = ["usb"]
 # Inactive prepared-PCM adapter. No discovery, open, or production initializer.
 linux-alsa-native = ["dep:libloading"]
 
