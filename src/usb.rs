@@ -845,7 +845,7 @@ pub fn read_current(cancel: &AtomicBool) -> Result<CurrentPreset, String> {
 
 /// Open the standalone bridge at the observed attachment under the existing
 /// discovery and identity gates. A bridge on USB can have an empty VDI port.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn open_variax_interface<'rig>(
     rig: &'rig DeviceLock,
     (path, address): (&str, u8),
@@ -854,6 +854,9 @@ pub fn open_variax_interface<'rig>(
 ) -> Result<UsbInterfaceLink<&'rig DeviceLock>, String> {
     if cfg!(test) {
         return Err("test builds do not open a USB device".into());
+    }
+    if cfg!(target_os = "windows") {
+        hardware_gates::run_windows_variax_interface(|| Ok(()))?;
     }
     hardware_gates::run_if_unlocked(Gate::OsDiscovery, || {
         hardware_gates::run_if_unlocked(Gate::IdentityRequest, || {
@@ -874,7 +877,7 @@ pub fn open_variax_interface<'rig>(
     })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn check_variax_interface<'rig>(
     rig: &'rig DeviceLock,
     location: (&str, u8),
@@ -900,7 +903,7 @@ pub fn check_variax_interface<'rig>(
     Ok(link)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn identify_variax_interface_on(
     link: &mut impl line6_devices::session::Link,
     stopping: &dyn Fn() -> bool,

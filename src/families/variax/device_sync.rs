@@ -88,13 +88,19 @@ pub fn model_from_metadata(
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 mod procedure;
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 pub use procedure::{
     TaskPlayback, decode_model, prepare_candidates, prepare_editor_stores, prepare_stores,

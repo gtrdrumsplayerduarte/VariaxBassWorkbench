@@ -30,6 +30,7 @@ impl RouteClass {
                 | Self::MacVariaxViaPodxtUsb
                 | Self::LinuxVariaxUsbInterface
                 | Self::MacVariaxUsbInterface
+                | Self::WindowsVariaxUsbInterface
         )
     }
 

@@ -21,7 +21,10 @@ mod factory_selector;
 #[cfg(feature = "usb")]
 mod follow;
 mod guitar;
-#[cfg(all(feature = "usb", any(test, target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(test, target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 mod held;
 mod html_export;
 mod knobs;
@@ -30,7 +33,10 @@ mod live_attachment;
 #[cfg(feature = "usb")]
 mod live_edit;
 mod new_files;
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos", test)))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows", test)
+))]
 mod procedure_device;
 #[cfg(feature = "usb")]
 mod reconnect;

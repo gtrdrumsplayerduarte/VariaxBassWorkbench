@@ -247,7 +247,10 @@ pub(super) struct LiveEdit {
 
 impl LiveEdit {
     pub(super) fn new(_preferences: Option<&std::path::Path>) -> Self {
-        #[cfg(all(any(target_os = "linux", target_os = "macos"), not(test)))]
+        #[cfg(all(
+            any(target_os = "linux", target_os = "macos", target_os = "windows"),
+            not(test)
+        ))]
         {
             let mut state = Self::default();
             state.device = Some(Arc::new(super::procedure_device::EditorDevice::new(
@@ -255,7 +258,10 @@ impl LiveEdit {
             )));
             state
         }
-        #[cfg(any(not(any(target_os = "linux", target_os = "macos")), test))]
+        #[cfg(any(
+            not(any(target_os = "linux", target_os = "macos", target_os = "windows")),
+            test
+        ))]
         Self::default()
     }
 
@@ -451,14 +457,15 @@ impl LiveEdit {
         model: Option<Model>,
         selection: Option<Selection>,
         trace: Operation,
-        #[cfg(any(target_os = "linux", target_os = "macos", test))] follow: &super::follow::Follow,
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
+        follow: &super::follow::Follow,
     ) -> Result<(), String> {
         if self.busy() || !self.ready(action) {
             return Err("The Variax edit buffer is unavailable.".into());
         }
         let device = Arc::clone(self.device.as_ref().expect("verified adapter"));
         let attachment = self.attachment.clone().expect("verified attachment");
-        #[cfg(any(target_os = "linux", target_os = "macos", test))]
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
         let attachment = Attachment {
             held: follow.held(&attachment),
             command_trace: Some(trace.clone()),
@@ -946,7 +953,7 @@ impl VariaxEditor {
 
     /// The same-guitar identity is verified, but its library is not rebound
     /// until this selection and the route's checked release both succeed.
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub(super) fn start_reconnect_selection(
         &mut self,
         preset: Preset,
@@ -988,7 +995,7 @@ impl VariaxEditor {
             Some(model),
             Some(selection),
             trace,
-            #[cfg(any(target_os = "linux", target_os = "macos", test))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
             &self.follow,
         )?;
         self.status = "Switching guitar preset…".into();
@@ -1067,7 +1074,7 @@ impl VariaxEditor {
             Some(model),
             Some(selection),
             trace.clone(),
-            #[cfg(any(target_os = "linux", target_os = "macos", test))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
             &self.follow,
         ) {
             Ok(()) => {
@@ -1294,7 +1301,7 @@ impl VariaxEditor {
             Some(model),
             None,
             trace.clone(),
-            #[cfg(any(target_os = "linux", target_os = "macos", test))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
             &self.follow,
         ) {
             Ok(()) => {
@@ -1366,7 +1373,7 @@ impl VariaxEditor {
             model,
             None,
             trace.clone(),
-            #[cfg(any(target_os = "linux", target_os = "macos", test))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
             &self.follow,
         ) {
             Ok(()) => {

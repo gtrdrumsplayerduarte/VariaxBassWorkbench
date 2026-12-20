@@ -24,6 +24,7 @@ pub enum ConnectionRoute {
     WindowsWinMm,
     LinuxVariaxUsbInterface,
     MacVariaxUsbInterface,
+    WindowsVariaxUsbInterface,
     PodHdVdi,
     HelixVdi,
 }

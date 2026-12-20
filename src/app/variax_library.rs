@@ -43,7 +43,10 @@ impl CompletedVariaxBackup {
 
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     pub(crate) fn verify(
         folder: PathBuf,

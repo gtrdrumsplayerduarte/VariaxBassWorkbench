@@ -1,10 +1,16 @@
 //! Bind a verified editor attachment to its native Variax library route.
 
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    not(test),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 use super::super::live_attachment::OpenFailure;
 use super::{Attachment, DownloadRoute, RouteCapability};
 use line6_devices::session::{LibraryRefreshMode, RouteClass};
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    not(test),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 use line6_devices::{device_lock::DeviceLock, transport::usb::UsbInterfaceLink};
 
 #[cfg(not(test))]
@@ -37,7 +43,10 @@ pub(super) fn capability(attachment: &Attachment, route: RouteClass) -> RouteCap
     })
 }
 
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    not(test),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn open<'rig>(
     rig: &'rig DeviceLock,
     attachment: &Attachment,

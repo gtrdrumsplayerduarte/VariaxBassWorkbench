@@ -1,7 +1,10 @@
 //! Open the native Variax editor route with its checked claim boundary.
 
 use crate::session::RouteClass;
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    not(test),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 use {super::UsbInterfaceLink, crate::device_lock::DeviceLock};
 
 /// Native route offered for a Variax editor attachment. Preflight can read
@@ -18,7 +21,9 @@ pub const EDITOR_ROUTE: RouteClass = RouteClass::Unspecified;
 pub const STANDALONE_ROUTE: RouteClass = RouteClass::LinuxVariaxUsbInterface;
 #[cfg(target_os = "macos")]
 pub const STANDALONE_ROUTE: RouteClass = RouteClass::MacVariaxUsbInterface;
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "windows")]
+pub const STANDALONE_ROUTE: RouteClass = RouteClass::WindowsVariaxUsbInterface;
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub const STANDALONE_ROUTE: RouteClass = RouteClass::Unspecified;
 
 #[derive(Debug)]
@@ -61,6 +66,22 @@ pub fn open_checked<'rig>(
             open_ready_variax_before_claim(rig, registry_id, &expected, before_claim)
         })
     }
+}
+
+/// Windows has no PODxt Live route: the relayed interface 1 never opens.
+/// The standalone Variax USB Interface uses its own opener.
+#[cfg(all(not(test), target_os = "windows"))]
+pub fn open_checked<'rig>(
+    _rig: &'rig DeviceLock,
+    _path: &str,
+    _address: u8,
+    _registry_id: Option<u64>,
+    _verify: impl Fn() -> Result<(), String>,
+) -> Result<UsbInterfaceLink<&'rig DeviceLock>, OpenFailure> {
+    Err(OpenFailure {
+        message: "Windows has no PODxt Live route.".into(),
+        cleanup_uncertain: false,
+    })
 }
 
 #[cfg(any(test, target_os = "linux"))]

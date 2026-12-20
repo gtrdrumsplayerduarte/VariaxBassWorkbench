@@ -315,6 +315,20 @@ fn platform_read(
     Err("PODxt Live reads are unavailable in this build.".into())
 }
 
+// PODxt direct editing has no Windows route; the Windows USB route only
+// serves the standalone Variax USB Interface.
+#[cfg(all(not(test), not(any(target_os = "linux", target_os = "macos"))))]
+impl LivePanel {
+    fn direct_transaction(
+        &self,
+        _transaction: Transaction,
+        _amp_defaults: bool,
+        _: &CommandLog,
+    ) -> Result<podxt::EditorBuffer, String> {
+        Err("Direct editing is unavailable on this route.".to_owned())
+    }
+}
+
 fn library_total(command: ReadCommand) -> usize {
     match command {
         ReadCommand::ToneBank => usize::from(BankKind::Tones.size()),
