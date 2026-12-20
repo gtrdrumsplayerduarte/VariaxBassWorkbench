@@ -10,7 +10,7 @@ pub mod backup;
 pub mod diagnostic;
 pub mod driver;
 pub mod editor_library;
-#[cfg(any(test, feature = "test-support"))]
+/// Electric 500/700 reads. Native callers own a closed per-path switch.
 pub mod electric_read;
 pub mod firmware_read;
 mod follow;
