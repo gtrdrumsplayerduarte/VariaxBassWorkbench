@@ -331,9 +331,11 @@ fn electric_500_700_identity_is_shared_and_does_not_admit_current_settings() {
     for (member, expected_model) in [
         (0, "Variax 500/700"),
         (1, "Variax (unknown member)"),
-        (2, "Variax (unknown member)"),
+        // #620: members 2 and 6 are the Variax Bass and Bass 705. They are
+        // named now; the read stays refused, as before.
+        (2, "Variax Bass"),
         (5, "Variax (unknown member)"),
-        (6, "Variax (unknown member)"),
+        (6, "Variax Bass 705"),
     ] {
         let mut reply = SYNTHETIC_MEMBER_ZERO_IDENTITY;
         reply[10] = member;
