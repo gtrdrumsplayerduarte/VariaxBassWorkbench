@@ -194,22 +194,89 @@ Platform blockers:
 
 | Platform | Available source paths and facts | Exact missing contract and effect |
 | --- | --- | --- |
-| Windows | `src/linux_transport.rs` records a PODxt Live hardware ID without an interface/endpoint audio contract. `docs/reference/pod-usb-audio.md` identifies Windows packet text as a different-source clue, not a PODxt Live negotiated format. A version-pinned static trace of the supplied PODxt Live x64 ASIO DLL and driver establishes a Windows ASIO host-buffer/control path and bounded byte-level callback ownership. An independently implemented offline model in `recording::adapters::offline_asio` covers owned two-half sample buffers, simulated notifications, and the observed selector-response-equals-one branch. `src/pod_hd500x.rs` records HD500X INF defaults only. | The offline module is a software contract test, not an ASIO ABI declaration, device emulator, or Windows backend. The version-identified native callback/time declarations, source-qualified physical input channel/rate contract, and independently admitted interface record remain unavailable. No generic ABI or modern header substitutes for the missing versioned declaration. The portable-core Windows CI job does not compile a native adapter or provide the missing API contract. |
-| macOS | The admitted 7.6.8 driver source statically maps the exact PODxt Live personality to interface 0 and an `isoenginext` engine with two-channel input and output streams. It advertises one raw linear signed PCM format record and integer rates 44,100, 48,000, 88,200, and 96,000 Hz. The source's input conversion copies frame slices at an eight-byte stereo-frame buffer stride. These are driver declarations and callback-buffer dataflow, not OS-negotiated or physical stream results. | The matching Core Audio `AudioStreamBasicDescription`/`AudioBufferList` mapping, format-tail semantics, host callback ownership/lifetime, and an app adapter are absent. The 24-byte driver format record's trailing fields and the meaning of the eight-byte callback stride relative to its 24-bit fields remain unresolved; do not label this packed S24 or S24-in-32. The master audio clock remains unknown. The portable-core macOS CI job does not compile an adapter or supply the missing SDK/API contract. |
+| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The pinned x64 package registers a Wave device and `ASIO PODxt Live`, and that DLL opens a kernel-streaming device interface. See [#625](#podxt-live-on-macos-and-windows-625). | No WASAPI or ASIO adapter. The sample rate and per-channel sample layout are not in the pinned Windows trace. |
+| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only. Direct isochronous USB is the route that does not use that kext. See [#625](#podxt-live-on-macos-and-windows-625). | No Core Audio or direct-USB adapter. The eight-byte host stride is not a sample format, and stop/unplug behavior is not in the trace. |
 
-### Bounded macOS input-buffer trace
+### PODxt Live on macOS and Windows (#625)
 
-The already admitted Mac driver binary provides a narrow additional fact. Its
-PODxt Live engine selects one two-channel input stream and exposes a source
-format record carrying the `lpcm`/`sint` identifiers and raw 24/24 width bytes.
-Its engine setup accepts the 24-width selector. The shared input conversion
-routine copies the requested frame range from `source + first_frame * 8` for
-`frame_count * 8` bytes. This proves an eight-byte frame stride at that internal
-callback boundary. It does not identify channel byte order, valid-bit
-alignment, the USB packet sample representation, or how the raw format fields
-map to the matching Apple framework ABI. The driver format's trailing words
-remain opaque. This narrows the static source gap but does not admit a macOS
-capture plan or adapter. No physical capture or clock behavior is inferred.
+Offline only. No device was opened. The pinned inputs are the saved
+`0e41:4650` descriptor in [PODxt Live direct USB](podxt-usb-direct.md), the
+Linux `78125/2` and six-byte `S24_3LE` declaration in
+[PODxt Live USB audio](pod-usb-audio.md), the Intel 7.6.8 kext study in
+[the macOS driver note](../research/driver-macos-podxt.md), and the x64 driver
+study in [the Windows driver note](../research/driver-windows-podxt.md).
+Public class-driver scope is Apple's
+[TN3190](https://developer.apple.com/documentation/technotes/tn3190-usb-audio-device-design-considerations)
+and Microsoft's
+[usbaudio.sys](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/usb-audio-class-system-driver--usbaudio-sys-)
+and
+[usbaudio2.sys](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/usb-2-0-audio-drivers)
+pages. Those drivers publish a capture device when the hardware enumerates as
+USB Audio class. This descriptor's interfaces are vendor-specific.
+
+**macOS route.** TN3190 requires a USB Audio Class device before Apple's
+built-in driver publishes a Core Audio device. This PODxt Live does not
+qualify, so the operating system does not expose it without a vendor driver.
+The 7.6.8 package's audio kext is x86_64 only, matches interface 0, and has
+no Apple silicon image. The app does not depend on that driver. The remaining
+route is direct isochronous USB on interface 0 alternate 1: input `0x82`
+(252-byte packet limit) and output `0x01` (240-byte packet limit). Linux
+`snd-usb-pod` already uses that pair. It is not an admitted capture plan.
+
+**macOS clock.** The Linux declaration is the rational knot `78125/2`. It
+rejects 44100 and 48000 as that PCM rate. The Mac kext advertises 44100,
+48000, 88200 and 96000 Hz as host format records with a zero fraction. The
+driver note treats those integers and the Linux knot as different layers, so
+the advertised rates are not the bus clock. Core Audio has no sample-rate
+property to read, because the class driver does not publish the device. A
+direct adapter would have to carry `78125/2` as a source declaration.
+Negotiation on a Mac is not shown.
+
+**macOS layout.** Linux and the kext's pipe-side preparation both describe
+two channels and a six-byte frame, which fits two packed 24-bit samples. The
+kext's host-side copy then steps eight bytes per stereo frame. That stride is
+the internal callback buffer. It does not say which channel is first, which
+bytes are valid, or how they align. Do not call it packed 24-bit or 24-bit
+inside a 32-bit word. The USB packet's own sample bytes are still the
+six-byte inference, not a capture.
+
+**macOS lifetime.** On start, the kext clears its engine buffers and queues
+isochronous frame lists; a completion can queue the next list. Those buffers
+belong to the kext. The trace does not say which thread calls back, who frees
+a host buffer, or what stop and unplug do. An application `AudioBufferList`
+contract is not in the package. A future direct-USB adapter would own the
+transfer buffers it submits; that ownership is not evidenced on this device.
+
+**macOS recommendation.** Write no adapter yet. A Core Audio wrapper has no
+device to open. A direct isochronous wrapper would still be guessing the
+clock, the eight-byte stride, and stop or unplug. The shared session stays on
+the Linux declaration and software fakes.
+
+**Windows route.** The same vendor-specific interfaces do not match
+`usbaudio.sys` or `usbaudio2.sys`, which load for USB Audio class devices.
+WASAPI therefore has no class-driver endpoint for this POD. The pinned x64
+package registers Wave capture and render under the friendly name
+`Line 6 PODxt Live`, and a user-mode server named `ASIO PODxt Live` that
+opens a device interface and sends a kernel-streaming property request. That
+path needs the vendor driver. The package has no ARM64 driver image. The
+driver claims both USB interfaces during startup, so a direct claim contends
+with it.
+
+**Windows clock, layout and lifetime.** The Windows note does not record the
+sample rate, the sample type, or the bytes in each ASIO channel buffer.
+`timeGetTime` in the DLL is a host timer, not a rate. The Linux knot and the
+Mac integer list are not Windows measurements, and ASIO channel buffers are
+not the USB packet. The app's `offline_asio` model owns two halves per
+channel on the session thread; it is a software test, not the DLL. Driver
+teardown can abort pipes and select a null configuration. Which of those runs
+on ASIO stop, and what an unplug does to a client callback, is not identified.
+The sample rate is the first missing fact. Layout and callback lifetime stay
+open behind it.
+
+**Windows recommendation.** Write no adapter yet. WASAPI has nothing to open
+without the vendor driver. An ASIO wrapper would call a DLL whose buffer
+format and rate are not in the pinned trace, and that DLL is not an ARM64
+binary. Do not copy the Linux six-byte frame in as the Windows layout.
 
 The task forbids acquiring new SDKs or source files, so the OS contracts cannot
 be filled by guessing API structures or by using another product's defaults.
