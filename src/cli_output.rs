@@ -125,7 +125,10 @@ impl CommandError {
     /// A checked release failure remains reportable even if the output is gone.
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     pub(crate) fn with_failed_cleanup(mut self, detail: &str) -> Self {
         self.detail.push_str(". ");
@@ -136,7 +139,10 @@ impl CommandError {
         self
     }
 
-    #[cfg(all(feature = "usb", any(test, target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(test, target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(crate) fn with_execution_failure(mut self, failure: ExecutionFailure) -> Self {
         self.execution_failure = failure;
         if failure == ExecutionFailure::CleanupFailed {
@@ -145,7 +151,10 @@ impl CommandError {
         self
     }
 
-    #[cfg(all(feature = "usb", any(test, target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(test, target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(crate) fn with_uncertain_resource(mut self) -> Self {
         self.resource_state = ResourceState::RequiresVerification;
         self

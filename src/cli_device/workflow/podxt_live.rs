@@ -425,6 +425,7 @@ impl Drop for NativeLiveManager {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 struct StopOnDrop<'a>(&'a AtomicBool);
 impl Drop for StopOnDrop<'_> {
     fn drop(&mut self) {
@@ -458,6 +459,7 @@ where
 }
 
 /// Open a native link on the receiver worker, preserving non-Send transfer ownership.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(in crate::cli_device) fn with_link_factory<L, T>(
     attachment: AttachmentKey,
     open: impl FnOnce() -> Result<L, Failure> + Send,

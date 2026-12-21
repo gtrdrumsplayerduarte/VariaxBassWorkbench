@@ -17,7 +17,10 @@ use std::{collections::BTreeMap, fmt::Write as _, path::Path};
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 mod device;
 mod patch_transfer;
@@ -98,7 +101,10 @@ pub struct Locker {
     stopped: bool,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     attachment: Option<(String, super::Location)>,
 }
@@ -966,7 +972,7 @@ impl Locker {
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     fn read_native(
         &mut self,
@@ -987,7 +993,7 @@ impl Locker {
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     fn store_native(
         &mut self,
@@ -1001,7 +1007,7 @@ impl Locker {
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     fn revert_native(
         &mut self,
@@ -1016,7 +1022,7 @@ impl Locker {
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     fn backup_native(
         &mut self,

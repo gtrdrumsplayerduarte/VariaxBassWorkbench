@@ -245,7 +245,10 @@ pub struct Download {
 
 #[derive(Default)]
 pub struct Downloads {
-    #[cfg(all(feature = "usb", any(test, target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(test, target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(super) rearm: Vec<(super::Location, DeviceFamily)>,
 }
 
@@ -425,7 +428,7 @@ impl Downloads {
                 #[cfg(all(
                     not(test),
                     feature = "usb",
-                    any(target_os = "linux", target_os = "macos")
+                    any(target_os = "linux", target_os = "macos", target_os = "windows")
                 ))]
                 {
                     let _cancellation =
@@ -446,7 +449,7 @@ impl Downloads {
                 #[cfg(not(all(
                     not(test),
                     feature = "usb",
-                    any(target_os = "linux", target_os = "macos")
+                    any(target_os = "linux", target_os = "macos", target_os = "windows")
                 )))]
                 {
                     let _ = (downloads, startup_choice, terminal);
@@ -561,7 +564,10 @@ impl Downloads {
         run(self, request, trace, output, startup_choice, terminal)
     }
 
-    #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(super) fn execute_approved<B: super::workflow::Backend>(
         &mut self,
         request: &Request,
@@ -643,7 +649,10 @@ impl Downloads {
     }
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn finish_completed<B: super::workflow::Backend>(
     request: &Request,
     completed: super::workflow::downloads::Completed,

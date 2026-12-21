@@ -159,6 +159,7 @@ pub(super) fn verify_guitar(
             model: "Variax 300/600",
             firmware: Some(GUITAR_VERSION.into()),
             notice: None,
+            read_only: false,
         }),
         Ok(DiscoveryIdentity::Unverified(reply)) => Ok(Evidence {
             model: if reply.is_variax {
@@ -168,6 +169,7 @@ pub(super) fn verify_guitar(
             },
             firmware: reply.notice.reported_version(),
             notice: Some(reply.notice),
+            read_only: false,
         }),
         Err(IdentifyError::Locked) => Err(Failure::refused("The guitar identity gate is locked.")),
         Err(IdentifyError::Failed(stop)) => {

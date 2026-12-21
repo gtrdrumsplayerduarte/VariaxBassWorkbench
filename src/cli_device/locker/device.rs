@@ -11,7 +11,7 @@ use line6_devices::family::podxt::{EditorSyncCurrent, StoredTone};
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 use crate::cli_device::{native::Native, system_inventory};
 
@@ -19,7 +19,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     pub(super) fn read_native(
         &mut self,
@@ -37,7 +37,10 @@ impl Locker {
         )
     }
 
-    #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(in crate::cli_device) fn read_attached<B: Backend>(
         &mut self,
         command: ReadSlots<'_>,
@@ -104,7 +107,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     pub(super) fn store_native(
         &mut self,
@@ -191,7 +194,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     pub(super) fn revert_native(
         &mut self,
@@ -206,7 +209,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     pub(super) fn backup_native(
         &mut self,

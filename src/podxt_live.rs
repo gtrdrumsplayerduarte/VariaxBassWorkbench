@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub use line6_devices::family::podxt::Setting;
 use line6_devices::family::podxt::{self, PodxtRequest, models};
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 use line6_devices::gate::GatePolicy;
 use line6_devices::gate::Operation;
 use line6_devices::session::{Link, Request, Session, Wait};
@@ -327,12 +327,12 @@ impl Request for ToneRequest {
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 struct TonePolicy {
     gate: Gate,
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl GatePolicy for TonePolicy {
     fn allows(&self, operation: Operation) -> bool {
         if hardware_gates::is_locked(self.gate)
@@ -917,7 +917,7 @@ fn is_packs(message: &[u8]) -> bool {
     message.len() == 9 && message[..6] == [0xf0, 0x00, 0x01, 0x0c, 0x03, 0x0e]
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 fn test_summary(test: &LiveEditTest) -> String {
     let name = test.before.name();
     if test.undone() && test.stuck() {
@@ -933,7 +933,8 @@ fn test_summary(test: &LiveEditTest) -> String {
     }
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn channel_summary(result: &ChannelSwitch) -> String {
     if result.switched() {
         let name = result
@@ -1080,7 +1081,7 @@ fn finish_workbench_link<L: Link, T>(
     crate::live_families::after_release(result, finish(link))
 }
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub(crate) fn try_current_tone(
     link: &mut dyn Link,
     log: &mut dyn line6_devices::session::Log,
@@ -1099,7 +1100,11 @@ pub(crate) fn try_current_tone(
     }
 }
 
-#[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    not(test),
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn switch_live(
     link: &mut dyn Link,
     location: podxt::Location,

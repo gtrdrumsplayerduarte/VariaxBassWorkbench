@@ -11,7 +11,7 @@ pub(super) fn run(args: &[OsString], trace: &Operation) -> Result<(), CommandErr
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     return run_attached(
         args,
@@ -29,7 +29,7 @@ pub(super) fn run(args: &[OsString], trace: &Operation) -> Result<(), CommandErr
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     run_with(args, trace, |_, _, _| {
         super::require_native_devices().map_err(|error| (Disposition::Blocked, error.detail))?;
@@ -40,7 +40,10 @@ pub(super) fn run(args: &[OsString], trace: &Operation) -> Result<(), CommandErr
     })
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn run_attached<B: super::workflow::Backend>(
     args: &[OsString],
     trace: &Operation,

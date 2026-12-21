@@ -35,10 +35,10 @@ pub fn retain_latest_follow_channel(
 // Switch path: PODxt Live notification reads including post-save re-read
 // Owner decision 2026-11-29 (#438): enable Line 6 Edit notification reads on
 // the checked receiver, including the post-save re-read.
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub const NOTIFICATION_READS_APPROVED: bool = true;
 
-#[cfg(any(test, target_os = "linux", target_os = "macos"))]
+#[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub fn notification_request<L: line6_devices::session::Link>(
     approved: bool,
     session: &mut line6_devices::session::Session<'_, L>,

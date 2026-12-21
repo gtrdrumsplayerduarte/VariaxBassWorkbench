@@ -73,7 +73,10 @@ pub(super) fn remember(
     saved.map_err(CommandError::refused)
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn run<B: super::workflow::Backend>(
     request: &Request,
     trace: &Operation,
@@ -123,7 +126,10 @@ pub(super) fn run<B: super::workflow::Backend>(
     Ok(report)
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 fn finish_one_shot<B: super::workflow::Backend>(
     request: &Request,
     report: &mut Report,
@@ -185,7 +191,10 @@ fn finish_one_shot<B: super::workflow::Backend>(
     }
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 fn offer(
     decision: Option<&Choice>,
     report: &mut Report,
@@ -230,7 +239,10 @@ fn offer(
     Ok(())
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 fn resolve(
     unit: &UnitReport,
     decision: Option<&Choice>,
@@ -277,7 +289,10 @@ fn resolve(
     Ok(Some(request))
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn run_stream<B: super::workflow::Backend>(
     request: &Request,
     trace: &Operation,
@@ -301,7 +316,10 @@ pub(super) fn run_stream<B: super::workflow::Backend>(
     })
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn after_verified<B: super::workflow::Backend>(
     family: DeviceFamily,
     bridge: &Bridge,
@@ -331,7 +349,10 @@ pub(super) fn after_verified<B: super::workflow::Backend>(
     )
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn write_alternate(
     report: Option<Report>,
     terminal: &mut dyn std::io::Write,
@@ -370,7 +391,7 @@ pub(super) fn write_alternate(
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 pub(super) fn choose_at_terminal(
     unit: &UnitReport,
@@ -387,7 +408,10 @@ pub(super) fn choose_at_terminal(
     prompt(unit, Some(&mut io::stdin().lock()), &mut errors, stopping)
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) fn prompt(
     unit: &UnitReport,
     input: Option<&mut (impl std::io::BufRead + ?Sized)>,
@@ -438,7 +462,10 @@ pub(super) fn prompt(
     }
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 fn read_answer(
     input: &mut (impl std::io::BufRead + ?Sized),
     stopping: impl Fn() -> bool,

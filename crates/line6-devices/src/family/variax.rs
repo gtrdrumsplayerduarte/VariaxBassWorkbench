@@ -1148,9 +1148,7 @@ fn sweep_identified_library<L: Link>(
             .record(session, Outcome::Rejected);
         return Err("The Variax identity reply differs from the selected attachment.".into());
     }
-    if programs.is_some()
-        && (identified.identity.member != 4 || identified.identity.version != *b"0310")
-    {
+    if programs.is_some() && procedures::check_read_identity(&identified.identity).is_err() {
         event
             .reason(Reason::UnsupportedIdentity)
             .record(session, Outcome::Rejected);

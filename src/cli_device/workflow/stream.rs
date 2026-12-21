@@ -107,6 +107,7 @@ fn read_prompt_line(stopping: impl Fn() -> bool) -> Result<String, String> {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn read_cancellable_prompt_line(
     stopping: impl Fn() -> bool,
     mut wait_readable: impl FnMut() -> Result<bool, String>,

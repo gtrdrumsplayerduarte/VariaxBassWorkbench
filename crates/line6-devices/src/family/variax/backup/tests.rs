@@ -627,3 +627,52 @@ fn cancellation_between_chunks_reselects_the_original_and_keeps_only_completed_p
     assert!(backup.programs.programs[0].1.is_ok());
     assert!(backup.programs.programs[1].1.is_err());
 }
+
+use crate::{family::variax::procedures, identity::Identity};
+
+const VARIAX_500_310: [u8; 17] = {
+    let mut reply = VARIAX_600_310;
+    reply[10] = 0;
+    reply
+};
+
+#[test]
+fn read_identity_admits_the_variax_500_profile_only_when_open() {
+    let variax_500 = Identity::parse(&VARIAX_500_310).unwrap();
+    let variax_600 = Identity::parse(&VARIAX_600_310).unwrap();
+    assert!(procedures::check_identity(&variax_500).is_err());
+    assert!(procedures::check_identity(&variax_600).is_ok());
+    assert!(procedures::check_read_identity_with(&variax_500, true).is_ok());
+    assert!(procedures::check_read_identity_with(&variax_500, false).is_err());
+    assert!(procedures::check_read_identity_with(&variax_600, false).is_ok());
+    assert_eq!(
+        procedures::check_read_identity(&variax_500).is_ok(),
+        procedures::APPROVED_VARIAX_500_READ_ONLY
+    );
+    for (member, version) in [(0, b"0311"), (0, b"0300"), (1, b"0310"), (6, b"0201")] {
+        let mut reply = VARIAX_500_310;
+        reply[10] = member;
+        reply[12..16].copy_from_slice(version);
+        let other = Identity::parse(&reply).unwrap();
+        assert!(procedures::check_read_identity_with(&other, true).is_err());
+        assert!(!procedures::is_variax_500_read_only_identity(&other));
+    }
+}
+
+#[test]
+fn closed_variax_500_profile_refuses_full_backup_after_identity_only() {
+    if procedures::APPROVED_VARIAX_500_READ_ONLY {
+        return;
+    }
+    let mut quiet = Quiet;
+    let fake = Fake::from_bytes(
+        DevicePath::VariaxViaPodxt,
+        vec![(IDENTITY.into(), packets(&VARIAX_500_310))],
+    );
+    let mut session = Session::new(fake, &Policy(None), &mut quiet);
+    let Err(error) = read_full_on(&mut session, || false, |_| panic!("no program")) else {
+        panic!("the closed profile must refuse the full backup");
+    };
+    session.link.assert_finished();
+    assert!(error.contains("requires Variax 300/600 firmware 3.10"), "{error}");
+}

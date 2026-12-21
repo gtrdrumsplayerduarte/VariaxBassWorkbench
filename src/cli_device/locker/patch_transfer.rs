@@ -7,7 +7,7 @@ use crate::{
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 use crate::{
     cli_device::{
@@ -125,7 +125,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     fn audition_buffer(
         &mut self,
@@ -145,7 +145,10 @@ impl Locker {
 
     #[cfg(any(
         test,
-        not(all(feature = "usb", any(target_os = "linux", target_os = "macos")))
+        not(all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        ))
     ))]
     fn audition_buffer(
         &mut self,
@@ -385,7 +388,7 @@ impl Locker {
         #[cfg(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         ))]
         if self.attachment.is_none() {
             return Err(
@@ -398,7 +401,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     fn transfer_buffer(
         &mut self,
@@ -414,7 +417,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     fn transfer_flash(
         &mut self,
@@ -435,7 +438,7 @@ impl Locker {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     fn transfer_on<T>(
         &mut self,
@@ -469,7 +472,10 @@ impl Locker {
 
     #[cfg(any(
         test,
-        not(all(feature = "usb", any(target_os = "linux", target_os = "macos")))
+        not(all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        ))
     ))]
     fn transfer_buffer(
         &mut self,
@@ -482,7 +488,10 @@ impl Locker {
 
     #[cfg(any(
         test,
-        not(all(feature = "usb", any(target_os = "linux", target_os = "macos")))
+        not(all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        ))
     ))]
     fn transfer_flash(
         &mut self,

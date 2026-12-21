@@ -52,13 +52,19 @@ pub(super) enum LineSource {
     Script(mpsc::Receiver<InputLine>),
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) enum LiveKind {
     Edit { volume: bool },
     History(HistoryAction),
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) struct PendingLive {
     pub(super) ticket:
         super::workflow::podxt_live::LiveTicket<line6_devices::family::podxt::EditorBuffer>,
@@ -75,14 +81,20 @@ pub(super) struct PendingLive {
     pub(super) action: Option<PodxtAction>,
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(super) struct PendingFollow {
     ticket: super::workflow::podxt_live::FollowTicket,
     operation: Operation,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 #[derive(Default)]
 pub(super) struct NativeLiveState {
     #[cfg(not(test))]
@@ -97,7 +109,10 @@ pub(super) struct NativeLiveState {
     pub(super) follow_lost: bool,
 }
 
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 impl NativeLiveState {
     pub(super) fn start_direct(
         &mut self,
@@ -591,7 +606,10 @@ pub(super) enum Send<'a> {
 #[cfg_attr(
     not(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     )),
     allow(dead_code)
 )]
@@ -716,10 +734,16 @@ pub(super) struct Session {
     variax_panel: Panel,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     pub(super) playing: Option<super::workflow::podxt_session::Playing>,
-    #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     pub(super) follow_context: Option<(super::Location, line6_devices::family::podxt::Packs)>,
 }
 
@@ -775,13 +799,13 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     let live_state = std::rc::Rc::new(std::cell::RefCell::new(NativeLiveState::default()));
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     let execute_state = std::rc::Rc::clone(&live_state);
     let mut execute = |session: &mut Session, send: Send<'_>, trace: &Operation| {
@@ -789,7 +813,7 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
         #[cfg(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         ))]
         {
             use super::workflow::{podxt_live::NativeLiveManager, podxt_session as workflow};
@@ -900,7 +924,7 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
         #[cfg(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         ))]
         return super::workflow::podxt_session::send(
             session,
@@ -913,7 +937,7 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
         #[cfg(not(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         )))]
         {
             let _ = (session, send, unit, trace);
@@ -930,7 +954,7 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     let mut service = |session: &mut Session, words: Option<&[&str]>, trace: &Operation| {
         live_state.borrow_mut().service(session, words, trace)
@@ -938,14 +962,14 @@ pub fn run(args: &[OsString]) -> Result<(), super::CommandError> {
     #[cfg(not(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     )))]
     let mut service = |_: &mut Session, _: Option<&[&str]>, _: &Operation| (false, None);
     let result = session.run(input, output, errors, &trace, (&mut execute, &mut service));
     #[cfg(all(
         not(test),
         feature = "usb",
-        any(target_os = "linux", target_os = "macos")
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
     ))]
     {
         if let Some(live) = live_state.borrow_mut().retained.take() {
@@ -1416,7 +1440,10 @@ impl Session {
         }
         #[cfg(any(
             test,
-            all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+            all(
+                feature = "usb",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            )
         ))]
         if let Some(playing) = &self.playing {
             return playing.current_patch().map(Some);
@@ -1513,13 +1540,19 @@ impl Session {
                 self.live = false;
                 self.targets.clear();
                 self.drafts.end_attachment();
-                #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+                #[cfg(all(
+                    feature = "usb",
+                    any(target_os = "linux", target_os = "macos", target_os = "windows")
+                ))]
                 {
                     self.follow_context = None;
                 }
                 #[cfg(any(
                     test,
-                    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+                    all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    )
                 ))]
                 {
                     self.playing = None;

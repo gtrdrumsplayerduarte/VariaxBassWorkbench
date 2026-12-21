@@ -58,9 +58,10 @@ fn variax_backup_route() -> RouteClass {
     }
 }
 
-/// The separate full-program Device Check extension uses the Linux route.
+/// The separate full-program Device Check extension uses the Linux route and
+/// the Windows standalone Variax USB Interface route.
 pub fn full_variax_offered() -> bool {
-    cfg!(target_os = "linux") && offered_for(Which::Variax)
+    (cfg!(target_os = "linux") || crate::windows_usb_available()) && offered_for(Which::Variax)
 }
 
 /// Address and optional registry ID of a verified standalone Variax route.

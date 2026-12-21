@@ -60,7 +60,7 @@ pub struct FreshSavedSlot<T: SaveOwner> {
     pub stored: StoredTone,
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl<T: SaveOwner> FreshSavedSlot<T> {
     pub fn into_current(self, ingress: &T) -> Option<StoredTone> {
         self.refresh
@@ -151,7 +151,7 @@ impl<T: SaveOwner> SaveListener<T> {
         }
     }
 
-    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn observe_follow(&self, notice: FollowNotice, now: Instant) {
         let repaint = {
             let mut state = self
@@ -198,7 +198,7 @@ impl<T: SaveOwner> SaveListener<T> {
 
     /// A checked playing-tone result can finish after passive coverage ends,
     /// but must be discarded after the attachment observation is revoked.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     pub fn covers_stream(&self) -> bool {
         self.ingress
             .save_state()

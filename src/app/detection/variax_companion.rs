@@ -44,6 +44,7 @@ pub(in crate::editor) struct Completed<T> {
 }
 
 struct Publication {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     cleanup_failed: bool,
     retired_diagnostic: bool,
     send: Box<dyn FnOnce()>,
@@ -56,6 +57,7 @@ struct Job {
     trace: Option<TraceOperation>,
     queued_at: Instant,
     guitar: Option<DeviceKey>,
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     stop: Arc<AtomicBool>,
     run: Run,
 }
@@ -147,6 +149,7 @@ impl std::fmt::Debug for State {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 impl Dispatch {
     #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
     fn record_monitor_notice(state: &mut State, notice: Notice) {

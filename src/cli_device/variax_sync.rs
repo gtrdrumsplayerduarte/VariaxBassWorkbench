@@ -256,7 +256,10 @@ fn dispatch(
         let report = execute(&request, &trace);
         #[cfg(any(
             test,
-            all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+            all(
+                feature = "usb",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            )
         ))]
         let cancelled = report
             .units
@@ -264,7 +267,10 @@ fn dispatch(
             .any(|unit| unit.state == State::Cancelled);
         #[cfg(not(any(
             test,
-            all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+            all(
+                feature = "usb",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            )
         )))]
         let cancelled = false;
         if cancelled {

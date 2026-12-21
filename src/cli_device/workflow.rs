@@ -1,5 +1,8 @@
 pub(super) mod podxt_edit;
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 pub(in crate::cli_device) mod podxt_live;
 pub(super) mod podxt_session;
 
@@ -68,13 +71,28 @@ pub(super) struct Evidence {
     pub(super) model: &'static str,
     pub(super) firmware: Option<String>,
     pub(super) notice: Option<FirmwareNotice>,
+    /// The identity is admitted to the shared read-only actions despite its
+    /// notice (the Variax 500 read-only profile). Edits and stores ignore it.
+    pub(super) read_only: bool,
 }
 
 impl Evidence {
     pub(super) fn from_identity(identity: &Identity, family: Family) -> Self {
+        Self::from_identity_with(
+            identity,
+            family,
+            line6_devices::family::variax::procedures::APPROVED_VARIAX_500_READ_ONLY,
+        )
+    }
+
+    pub(super) fn from_identity_with(
+        identity: &Identity,
+        family: Family,
+        read_only_profile: bool,
+    ) -> Self {
         let notice = match family {
             Family::Podxt => FirmwareNotice::podxt(identity),
-            Family::Variax => FirmwareNotice::variax(identity),
+            Family::Variax => FirmwareNotice::variax_with(identity, read_only_profile),
         };
         Self {
             model: if Family::from_identity(identity) == Some(family) {
@@ -86,6 +104,7 @@ impl Evidence {
                 || Some(identity.version_text()),
                 FirmwareNotice::reported_version,
             ),
+            read_only: notice.is_some_and(FirmwareNotice::read_only_profile),
             notice,
         }
     }
@@ -126,7 +145,10 @@ pub(super) trait Backend {
     fn backup_preferences(&self) -> Option<crate::variax_library::LibraryPreferences> {
         None
     }
-    #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     fn with_podxt_live<T>(
         &self,
         _lease: &Self::Lease,
@@ -539,7 +561,7 @@ pub(super) fn run<B: Backend>(
                 if request.action.is_backup() {
                     if request.action == Action::FullBackup {
                         let identified = backend.verify_guitar(&lease, location, &operation)?;
-                        publish_identity(&mut row, identified, None)?;
+                        publish_read_identity(&mut row, identified, None)?;
                     }
                     worker_started.set(true);
                     record_backup(DeviceCheckAuxEvent::WorkerStarted, Disposition::Accepted);
@@ -612,7 +634,7 @@ pub(super) fn run<B: Backend>(
                 }
                 let (identity, settings) = if request.action == Action::ReadCurrent {
                     let identified = backend.verify_guitar(&lease, location, &operation)?;
-                    publish_identity(&mut row, identified, None)?;
+                    publish_read_identity(&mut row, identified, None)?;
                     backend.with_link(&lease, location, selection, &operation, |link| {
                         read_current_on(link, &stopping)
                     })?
@@ -628,7 +650,7 @@ pub(super) fn run<B: Backend>(
                 if stopping() {
                     return Err(Failure::cancelled());
                 }
-                publish_identity(&mut row, identity, settings)?;
+                publish_read_identity(&mut row, identity, settings)?;
                 pod_verified |= is_pod;
                 Ok(())
             });
@@ -654,7 +676,10 @@ pub(super) fn run<B: Backend>(
                             "device edit-session podxt",
                         ]);
                     }
-                    #[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+                    #[cfg(all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    ))]
                     if !is_pod {
                         use crate::variax_device_sync::Action as SyncAction;
                         for (action, commands) in [
@@ -737,6 +762,7 @@ fn selection_family(is_pod: bool) -> DeviceFamily {
 }
 
 #[cfg(feature = "usb")]
+/// Admit an identity to a read-only action: current tone read or backup.
 fn check_identity(
     identity: &Identity,
     family: Family,
@@ -746,7 +772,8 @@ fn check_identity(
     if stopping() {
         return Err(Failure::cancelled().detail);
     }
-    if let Some(notice) = Evidence::from_identity(identity, family).notice {
+    let evidence = Evidence::from_identity(identity, family);
+    if let Some(notice) = evidence.notice.filter(|_| !evidence.read_only) {
         let detail = notice.message();
         *failure = Some(Failure {
             state: State::Unverified,
@@ -755,6 +782,26 @@ fn check_identity(
         return Err(detail);
     }
     Ok(())
+}
+
+/// Publish an identity for identity, current preset read or library backup.
+fn publish_read_identity(
+    row: &mut UnitReport,
+    identity: Evidence,
+    settings: Option<Settings>,
+) -> Result<(), Failure> {
+    publish_identity(row, admitted_for_read(identity), settings)
+}
+
+/// Clear the notice of an identity admitted to the read-only actions only.
+fn admitted_for_read(mut identity: Evidence) -> Evidence {
+    if identity.read_only {
+        identity.firmware = identity
+            .firmware
+            .map(|firmware| format!("{firmware} (read-only test profile)"));
+        identity.notice = None;
+    }
+    identity
 }
 
 fn publish_identity(

@@ -228,7 +228,10 @@ impl EditorDocument {
 
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     pub(crate) fn use_guitar_baseline(&mut self, baseline: BundleFile) -> Result<(), String> {
         use line6_devices::family::variax::{BANKS, PRESETS_PER_BANK};

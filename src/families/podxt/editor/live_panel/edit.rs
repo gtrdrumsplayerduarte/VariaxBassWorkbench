@@ -304,6 +304,7 @@ struct Job {
     command_log: Option<CommandLog>,
     control_log: Option<SessionOperation>,
     selection: Option<Selection>,
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     reply_pending: Arc<AtomicBool>,
     action: Action,
     whole_tone_backup: Option<Arc<VerifiedToneBackup>>,

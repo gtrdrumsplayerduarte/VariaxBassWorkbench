@@ -18,12 +18,15 @@ use crate::{
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 mod native;
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 mod workflow;
 
@@ -471,47 +474,74 @@ enum State {
     BridgeCandidate,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Verified,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Staged,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Sent,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Unverified,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Incomplete,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     CleanupFailed,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     SlotStateUnknown,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Cancelled,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Refused,
 }
@@ -559,12 +589,18 @@ struct Recall {
 enum VariaxRecall {
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Stored { bank: &'static str, slot: u8 },
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Linked { channel: String, model: String },
 }
@@ -581,12 +617,18 @@ struct Settings {
 enum DiagnosticReport {
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Packs { mask: u8, names: Vec<&'static str> },
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     Globals {
         values: Vec<(&'static str, Option<u16>)>,
@@ -611,7 +653,10 @@ impl State {
     fn status(self) -> Status {
         #[cfg(any(
             test,
-            all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+            all(
+                feature = "usb",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            )
         ))]
         match self {
             Self::Refused => return Status::Refused,
@@ -664,7 +709,10 @@ impl Report {
         };
         #[cfg(any(
             test,
-            all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+            all(
+                feature = "usb",
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
+            )
         ))]
         if matches!(unit.state, State::Verified | State::Sent | State::Staged) {
             return error.status;
@@ -716,7 +764,10 @@ impl Report {
             if let Some(diagnostic) = &unit.diagnostic {
                 #[cfg(any(
                     test,
-                    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+                    all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    )
                 ))]
                 match diagnostic {
                     DiagnosticReport::Packs { mask, names } => {
@@ -738,7 +789,10 @@ impl Report {
                 }
                 #[cfg(not(any(
                     test,
-                    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+                    all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    )
                 )))]
                 let _ = diagnostic;
             }
@@ -762,7 +816,10 @@ impl Report {
             if let Some(recall) = &unit.variax_recall {
                 #[cfg(any(
                     test,
-                    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+                    all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    )
                 ))]
                 match recall {
                     VariaxRecall::Stored { bank, slot } => {
@@ -776,7 +833,10 @@ impl Report {
                 }
                 #[cfg(not(any(
                     test,
-                    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+                    all(
+                        feature = "usb",
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    )
                 )))]
                 match *recall {}
             }
@@ -815,7 +875,10 @@ struct Bridge {
     passive_usb_details: String,
     #[cfg(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     ))]
     location: Option<Location>,
     detail: Option<String>,
@@ -823,7 +886,10 @@ struct Bridge {
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Location {
@@ -837,13 +903,13 @@ struct Location {
 #[cfg(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
 impl Location {
     fn registry_id(&self) -> Option<u64> {
         #[cfg(target_os = "macos")]
         return Some(self.registry_id);
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_os = "macos"))]
         None
     }
 }
@@ -854,7 +920,13 @@ const DECLARED_ROUTES: [RouteClass; 3] = [
     RouteClass::MacPodxtInterrupt,
     RouteClass::MacVariaxViaPodxtUsb,
 ];
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+const DECLARED_ROUTES: [RouteClass; 3] = [
+    RouteClass::WindowsVariaxUsbInterface,
+    RouteClass::Unspecified,
+    RouteClass::Unspecified,
+];
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 const DECLARED_ROUTES: [RouteClass; 3] = [
     RouteClass::LinuxVariaxUsbInterface,
     RouteClass::LinuxPodxtRawMidi,
@@ -919,7 +991,10 @@ impl Bridge {
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 fn bridge_for(bridges: &[Bridge], mut index: usize) -> &Bridge {
     for bridge in bridges {
@@ -1072,11 +1147,11 @@ fn passive_line6_inventory() -> Result<Vec<(String, u16)>, String> {
     }
     #[cfg(target_os = "windows")]
     {
-        return run_if_unlocked(
+        run_if_unlocked(
             Gate::OsDiscovery,
             line6_devices::transport::windows_inventory::inventory,
         )
-        .map(|items| items.into_iter().map(|d| (d.instance, d.product)).collect());
+        .map(|items| items.into_iter().map(|d| (d.instance, d.product)).collect())
     }
     #[cfg(not(any(
         target_os = "linux",
@@ -1139,7 +1214,17 @@ fn system_inventory() -> Result<Vec<Bridge>, String> {
         target_os = "macos"
     ))]
     return native::mac_inventory();
-    #[cfg(all(not(any(test, feature = "test-support")), target_os = "windows"))]
+    #[cfg(all(
+        not(any(test, feature = "test-support")),
+        feature = "usb",
+        target_os = "windows"
+    ))]
+    return native::windows_inventory();
+    #[cfg(all(
+        not(any(test, feature = "test-support")),
+        not(feature = "usb"),
+        target_os = "windows"
+    ))]
     return Ok(Vec::new());
     #[cfg(all(
         not(any(test, feature = "test-support")),
@@ -1423,7 +1508,7 @@ fn run_device(command: WorkbenchCommand, args: &[OsString]) -> Result<(), Comman
         #[cfg(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         ))]
         {
             let mut terminal = None;
@@ -1455,7 +1540,7 @@ fn run_device(command: WorkbenchCommand, args: &[OsString]) -> Result<(), Comman
         #[cfg(not(all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         )))]
         return Err(CommandError::refused(if request.yes {
             "Follow and the tuner require a supported USB build."
@@ -1524,7 +1609,7 @@ fn run_device(command: WorkbenchCommand, args: &[OsString]) -> Result<(), Comman
             #[cfg(all(
                 not(test),
                 feature = "usb",
-                any(target_os = "linux", target_os = "macos")
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
             ))]
             {
                 startup_backup::run(
@@ -1539,7 +1624,7 @@ fn run_device(command: WorkbenchCommand, args: &[OsString]) -> Result<(), Comman
             #[cfg(not(all(
                 not(test),
                 feature = "usb",
-                any(target_os = "linux", target_os = "macos")
+                any(target_os = "linux", target_os = "macos", target_os = "windows")
             )))]
             {
                 if let Action::PodxtEdit(edit) = request.action {

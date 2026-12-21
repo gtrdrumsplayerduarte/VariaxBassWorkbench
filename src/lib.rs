@@ -75,7 +75,10 @@ pub mod device_probe;
 pub mod device_stream;
 #[doc(hidden)]
 pub mod podxt_notice;
-#[cfg(all(feature = "usb", any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(
+    feature = "usb",
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
+))]
 #[doc(hidden)]
 pub mod podxt_ordered;
 #[cfg(feature = "usb")]

@@ -16,16 +16,38 @@ mod macos;
 use macos as adapter;
 #[cfg(all(target_os = "macos", not(feature = "test-support")))]
 pub(super) use macos::mac_inventory;
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+use windows as adapter;
+#[cfg(all(target_os = "windows", not(feature = "test-support")))]
+pub(super) use windows::windows_inventory;
 
 pub(super) struct Native;
 pub(super) static STOP: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn request_stop(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
+#[cfg(unix)]
 pub(super) struct Cancellation(Vec<(libc::c_int, libc::sigaction)>);
 
+/// Windows keeps the console's default Ctrl+C handling: ending the process
+/// releases the WinUSB claim. Workflows still check STOP between requests.
+#[cfg(windows)]
+pub(super) struct Cancellation;
+
+#[cfg(windows)]
+impl Cancellation {
+    pub(super) fn install() -> Result<Self, Failure> {
+        STOP.store(false, Ordering::Relaxed);
+        Ok(Self)
+    }
+}
+
+#[cfg(unix)]
 impl Cancellation {
     pub(super) fn install() -> Result<Self, Failure> {
         STOP.store(false, Ordering::Relaxed);
@@ -50,6 +72,7 @@ impl Cancellation {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Cancellation {
     fn drop(&mut self) {
         for (signal, previous) in self.0.drain(..).rev() {
@@ -258,6 +281,7 @@ impl Native {
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn check_stop(stopping: &impl Fn() -> bool) -> Result<(), String> {
     if stopping() {
         Err("Device command cancelled.".into())

@@ -6,6 +6,7 @@ use line6_devices::midi::Assembler;
 #[cfg(all(test, not(feature = "usb")))]
 use line6_devices::midi::{Event, ReceiveObserver};
 #[cfg(feature = "usb")]
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
 use line6_devices::{
     family::podxt::{FollowNotice, Location, StoredTone},
     midi::{Event, ReceiveObserver},
@@ -96,6 +97,7 @@ impl SaveOwner for PodxtSaveIngress {
 }
 
 #[cfg(feature = "usb")]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 impl PodxtSaveIngress {
     pub fn receiver_gap_start(&self, cause: variax_workbench::session_log::PodxtSaveGapCause) {
         use variax_workbench::session_log::PodxtSaveGapPhase;

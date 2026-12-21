@@ -22,6 +22,7 @@ use line6_devices::family::podxt;
     not(test),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
 use line6_devices::family::variax::transport::VARIAX_VIA_PODXT_LIVE;
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 use line6_devices::family::{self, variax};
@@ -35,6 +36,7 @@ use line6_devices::session::{Link, Session};
     not(test),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
+#[cfg_attr(target_os = "windows", allow(unused_imports))]
 use line6_devices::transport::usb::UsbInterfaceLink;
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -122,6 +124,7 @@ fn read_variax() -> Result<(PresetMetadata, String), String> {
 }
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn read_variax_checked<L: Link>(
     link: &mut L,
     finish: impl FnOnce(&mut L) -> Result<(), String>,
@@ -137,6 +140,7 @@ pub(crate) fn read_variax_checked<L: Link>(
 }
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn read_variax_on(
     link: &mut dyn Link,
     log: &mut LogOperation,
@@ -179,7 +183,7 @@ pub(crate) fn read_variax_metadata(
             || cleanup_failed.set(true),
             |identity| {
                 *reported = Some(identity.clone());
-                variax::procedures::check_identity(identity)
+                variax::procedures::check_read_identity(identity)
             },
         ),
         None => variax::read_current(&mut session),
@@ -189,6 +193,7 @@ pub(crate) fn read_variax_metadata(
 }
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn integer(metadata: &PresetMetadata, key: &str) -> Result<i32, String> {
     match metadata.parameters.get(key) {
         Some(crate::ParameterValue::Integer(value)) => Ok(*value),
@@ -213,6 +218,7 @@ fn read_podxt() -> Result<(String, Option<FirmwareNotice>), String> {
     not(test),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn settings_operation(endpoint: Endpoint) -> LogOperation {
     LogOperation::device_check_child(endpoint).unwrap_or_else(|| LogOperation::begin(endpoint))
 }
@@ -221,6 +227,7 @@ fn settings_operation(endpoint: Endpoint) -> LogOperation {
     not(test),
     any(target_os = "linux", target_os = "macos", target_os = "windows")
 ))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn read_podxt_on(link: &mut dyn Link) -> Result<(String, Option<FirmwareNotice>), String> {
     let tone = read_podxt_current(link, || Ok(()), |_| Ok(()))?;
     if let Some(notice) = FirmwareNotice::podxt(&tone.identity) {
@@ -248,6 +255,7 @@ pub(crate) fn read_podxt_current(
 }
 
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 fn read_both_live(
     stopping: impl Fn() -> bool,
     read_variax: impl FnOnce() -> Result<(PresetMetadata, String), String>,
@@ -397,6 +405,7 @@ pub(crate) fn read_both_on(
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 pub(crate) fn after_release<T>(
     result: Result<T, String>,
     release: Result<(), String>,

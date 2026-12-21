@@ -139,7 +139,7 @@ const EDIT_CONSENT: &str =
 #[cfg(not(all(
     not(test),
     feature = "usb",
-    any(target_os = "linux", target_os = "macos")
+    any(target_os = "linux", target_os = "macos", target_os = "windows")
 )))]
 pub(super) fn unsupported(request: &super::Request, edit: Request, trace: &Operation) -> Report {
     run_with(request, edit, trace, |_, _, _| {

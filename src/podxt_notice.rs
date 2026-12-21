@@ -11,7 +11,10 @@ pub struct PodxtProgram {
 #[cfg_attr(
     not(any(
         test,
-        all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+        all(
+            feature = "usb",
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
+        )
     )),
     allow(dead_code)
 )]
@@ -23,13 +26,19 @@ pub enum Notice {
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 const LINE6_HEADER: [u8; 4] = [0xf0, 0x00, 0x01, 0x0c];
 
 #[cfg(any(
     test,
-    all(feature = "usb", any(target_os = "linux", target_os = "macos"))
+    all(
+        feature = "usb",
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    )
 ))]
 pub fn decode(frame: &[u8]) -> Option<Result<Notice, &'static str>> {
     if !frame.starts_with(&LINE6_HEADER) {

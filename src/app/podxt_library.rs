@@ -35,7 +35,7 @@ impl CompletedPodxtBackup {
         all(
             not(test),
             feature = "usb",
-            any(target_os = "linux", target_os = "macos")
+            any(target_os = "linux", target_os = "macos", target_os = "windows")
         ),
         all(test, any(feature = "gui", feature = "usb"))
     ))]
