@@ -433,3 +433,78 @@ fn structured_transcript_reports_send_rejection_reply_and_checked_release() {
             .any(|event| event.stage == Stage::Release && event.outcome == Outcome::Succeeded)
     );
 }
+
+#[test]
+fn verified_member_bindings_require_matching_usb_id_family_and_subtype() {
+    let known = [
+        (Member::V30, 0x5068, 0x220000, 0),
+        (Member::V60, 0x5069, 0x220001, 1),
+        (Member::V120, 0x506a, 0x220002, 2),
+        (Member::V240, 0x506b, 0x220003, 3),
+        (Member::V240HC, 0x506c, 0x220004, 4),
+        (Member::V20, 0x506f, 0x220005, 5),
+    ];
+    struct AllowSelected(Member);
+    impl GatePolicy for AllowSelected {
+        fn allows(&self, operation: Operation) -> bool {
+            operation == self.0.operation()
+        }
+    }
+    assert_eq!(Member::ALL, known.map(|(member, _, _, _)| member));
+
+    for (member, pid, product, subtype) in known {
+        assert_eq!(member.usb_id(), (0x0e41, pid));
+        assert_eq!(member.product(), product);
+        assert_eq!(member.subtype(), subtype);
+        let mut trace = Trace::default();
+        let policy = AllowSelected(member);
+        let mut reply = detail_reply(Some(b"main\0"));
+        reply[5] = subtype;
+        let mut link = fake(&mut trace, [first(), Input::Reply(reply.clone())]);
+        link.usb_id = (0x0e41, pid);
+        let report = identify_member(member, link, &policy, &mut crate::session::Quiet, || false);
+        assert!(report.is_identified(), "{member:?}: {report:?}");
+        assert_eq!(
+            trace.steps,
+            [
+                inquiry(),
+                Step::Wait(200),
+                Step::Poll(20),
+                Step::Wait(100),
+                Step::Poll(128),
+                Step::Release
+            ]
+        );
+
+        let wrong = if member == Member::V30 {
+            Member::V60
+        } else {
+            Member::V30
+        };
+        let mut trace = Trace::default();
+        let mut link = fake(&mut trace, [first(), Input::Reply(reply.clone())]);
+        link.usb_id = wrong.usb_id();
+        let report = identify_member(member, link, &policy, &mut crate::session::Quiet, || false);
+        assert_eq!(
+            report.result,
+            IdentityResult::WrongUsbId {
+                vendor: 0x0e41,
+                product: wrong.usb_id().1
+            }
+        );
+        assert_eq!(trace.steps, [Step::Release]);
+
+        let mut trace = Trace::default();
+        reply[5] = wrong.subtype();
+        let mut link = fake(&mut trace, [first(), Input::Reply(reply)]);
+        link.usb_id = member.usb_id();
+        let report = identify_member(member, link, &policy, &mut crate::session::Quiet, || false);
+        assert_eq!(
+            report.result,
+            IdentityResult::WrongSubtype {
+                subtype: wrong.subtype()
+            }
+        );
+        assert_eq!(report.release, Ok(()));
+    }
+}

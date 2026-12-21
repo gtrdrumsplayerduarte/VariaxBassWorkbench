@@ -3,7 +3,7 @@
 mod inventory;
 mod native;
 mod spider;
-pub use spider::open_spider_v30;
+pub use spider::open_spider;
 #[cfg(test)]
 mod tests;
 

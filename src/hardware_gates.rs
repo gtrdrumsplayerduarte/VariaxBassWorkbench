@@ -9,6 +9,8 @@
 //! command-line, GUI, or test switch that changes these constants. The user
 //! runs device operations. Agents do not. Test builds do not open a USB device.
 
+use line6_devices::family::spider_v::{self, Member};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Gate {
     OsDiscovery,
@@ -44,36 +46,73 @@ pub const G2_IDENTITY_REQUEST_LOCKED: bool = false;
 /// Owner approved the Linux identity-only card on 2026-12-21 (#542, issuecomment-7929597178).
 pub const SPIDER_V30_IDENTITY_APPROVED: bool = true;
 
-/// G2 admission for the Spider V30 identity-only path. Check it before
-/// invoking the attachment's open function.
-pub fn run_spider_v30_identity<L: line6_devices::family::spider_v::IdentityLink>(
+// Switch path: Spider V60 first identity
+/// Owner approved family identity after the V30 passed (#542, issuecomment-7929624349).
+pub const SPIDER_V60_IDENTITY_APPROVED: bool = true;
+// Switch path: Spider V120 first identity
+/// Owner approved family identity after the V30 passed (#542, issuecomment-7929624349).
+pub const SPIDER_V120_IDENTITY_APPROVED: bool = true;
+// Switch path: Spider V240 first identity
+/// Owner approved family identity after the V30 passed (#542, issuecomment-7929624349).
+pub const SPIDER_V240_IDENTITY_APPROVED: bool = true;
+// Switch path: Spider V240HC first identity
+/// Owner approved family identity after the V30 passed (#542, issuecomment-7929624349).
+pub const SPIDER_V240HC_IDENTITY_APPROVED: bool = true;
+// Switch path: Spider V20 first identity
+/// Owner approved family identity after the V30 passed (#542, issuecomment-7929624349).
+pub const SPIDER_V20_IDENTITY_APPROVED: bool = true;
+
+pub const fn spider_identity_approved(member: Member) -> bool {
+    match member {
+        Member::V30 => SPIDER_V30_IDENTITY_APPROVED,
+        Member::V60 => SPIDER_V60_IDENTITY_APPROVED,
+        Member::V120 => SPIDER_V120_IDENTITY_APPROVED,
+        Member::V240 => SPIDER_V240_IDENTITY_APPROVED,
+        Member::V240HC => SPIDER_V240HC_IDENTITY_APPROVED,
+        Member::V20 => SPIDER_V20_IDENTITY_APPROVED,
+    }
+}
+
+/// G2 admission for the selected member before the attachment is opened.
+pub fn run_spider_identity<L: spider_v::IdentityLink>(
+    member: Member,
     open: impl FnOnce() -> Result<L, String>,
     log: &mut dyn line6_devices::session::Log,
     stop_requested: impl Fn() -> bool,
-) -> Result<line6_devices::family::spider_v::IdentityReport, String> {
-    use line6_devices::family::spider_v;
-
-    if !SPIDER_V30_IDENTITY_APPROVED {
-        return Err("Spider V30 identity is unavailable in this build.".into());
+) -> Result<spider_v::IdentityReport, String> {
+    if !spider_identity_approved(member) {
+        return Err(format!(
+            "{} identity is unavailable in this build.",
+            member.name()
+        ));
     }
     run_if_unlocked(Gate::IdentityRequest, || {
         let link = open()?;
-        Ok(spider_v::identify(
+        Ok(spider_v::identify_member(
+            member,
             link,
-            &SpiderV30IdentityPolicy,
+            &SpiderIdentityPolicy(member),
             log,
             stop_requested,
         ))
     })
 }
 
-struct SpiderV30IdentityPolicy;
+pub fn run_spider_v30_identity<L: spider_v::IdentityLink>(
+    open: impl FnOnce() -> Result<L, String>,
+    log: &mut dyn line6_devices::session::Log,
+    stop_requested: impl Fn() -> bool,
+) -> Result<spider_v::IdentityReport, String> {
+    run_spider_identity(Member::V30, open, log, stop_requested)
+}
 
-impl line6_devices::gate::GatePolicy for SpiderV30IdentityPolicy {
+struct SpiderIdentityPolicy(Member);
+
+impl line6_devices::gate::GatePolicy for SpiderIdentityPolicy {
     fn allows(&self, operation: line6_devices::gate::Operation) -> bool {
-        SPIDER_V30_IDENTITY_APPROVED
+        spider_identity_approved(self.0)
             && !is_locked(Gate::IdentityRequest)
-            && operation == line6_devices::gate::Operation::SpiderV30Identity
+            && operation == self.0.operation()
     }
 }
 

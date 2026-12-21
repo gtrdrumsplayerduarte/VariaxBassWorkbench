@@ -352,3 +352,21 @@ fn spider_v30_identity_is_in_help_and_refuses_when_closed() {
         );
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spider_v_family_identity_commands_are_listed_as_untested() {
+    let data = tempfile::tempdir().unwrap();
+    let group = success(cli(data.path()).args(["rig-check", "--help"]));
+    for command in [
+        "spider-v60-identity",
+        "spider-v120-identity",
+        "spider-v240-identity",
+        "spider-v240hc-identity",
+        "spider-v20-identity",
+    ] {
+        assert!(group.contains(command), "{group}");
+        let help = success(cli(data.path()).args(["rig-check", command, "--help"]));
+        assert!(help.contains("untested on hardware"), "{help}");
+    }
+}

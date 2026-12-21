@@ -1,4 +1,4 @@
-//! Spider V30 first identity, based on the pinned Remote 2.01 Windows
+//! Spider V first identity, based on the pinned Remote 2.01 Windows
 //! and macOS traces in docs/reference/spider-v-wire-transactions.md.
 
 use crate::gate::{GatePolicy, Operation};
@@ -9,11 +9,74 @@ use crate::session::{
 use std::time::Duration;
 
 pub const IDENTITY_PATH: Path = Path::new("spider-v30-identity");
-pub const USB_ID: (u16, u16) = (0x0e41, 0x5068);
-pub const PRODUCT: u32 = 0x220000;
+pub const USB_ID: (u16, u16) = Member::V30.usb_id();
+pub const PRODUCT: u32 = Member::V30.product();
+
+/// Member bindings verified in the Remote 2.01 tables and driver INF.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub enum Member {
+    V30 = 0,
+    V60 = 1,
+    V120 = 2,
+    V240 = 3,
+    V240HC = 4,
+    V20 = 5,
+}
+
+impl Member {
+    pub const ALL: [Self; 6] = [
+        Self::V30,
+        Self::V60,
+        Self::V120,
+        Self::V240,
+        Self::V240HC,
+        Self::V20,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::V30 => "Spider V30",
+            Self::V60 => "Spider V60",
+            Self::V120 => "Spider V120",
+            Self::V240 => "Spider V240",
+            Self::V240HC => "Spider V240HC",
+            Self::V20 => "Spider V20",
+        }
+    }
+
+    pub const fn usb_id(self) -> (u16, u16) {
+        (
+            0x0e41,
+            match self {
+                Self::V30 => 0x5068,
+                Self::V60 => 0x5069,
+                Self::V120 => 0x506a,
+                Self::V240 => 0x506b,
+                Self::V240HC => 0x506c,
+                Self::V20 => 0x506f,
+            },
+        )
+    }
+
+    pub const fn subtype(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn product(self) -> u32 {
+        0x220000 + self.subtype() as u32
+    }
+
+    pub const fn operation(self) -> Operation {
+        match self {
+            Self::V30 => Operation::SpiderV30Identity,
+            _ => Operation::SpiderVIdentity,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
-struct IdentityRequest;
+struct IdentityRequest(Member);
 
 impl Request for IdentityRequest {
     fn bytes(self) -> Vec<u8> {
@@ -25,7 +88,7 @@ impl Request for IdentityRequest {
     }
 
     fn operation(self) -> Operation {
-        Operation::SpiderV30Identity
+        self.0.operation()
     }
 }
 
@@ -119,10 +182,21 @@ pub fn identify(
     log: &mut dyn Log,
     stop_requested: impl Fn() -> bool,
 ) -> IdentityReport {
+    identify_member(Member::V30, link, policy, log, stop_requested)
+}
+
+/// Run the common inquiry for the selected member and report checked release.
+pub fn identify_member(
+    member: Member,
+    link: impl IdentityLink,
+    policy: &dyn GatePolicy,
+    log: &mut dyn Log,
+    stop_requested: impl Fn() -> bool,
+) -> IdentityReport {
     let route = link.route_class();
     let mut session = Session::new(link, policy, log);
     let start = session.link.elapsed();
-    let result = exchange(&mut session, &stop_requested).unwrap_or_else(|error| error);
+    let result = exchange(member, &mut session, &stop_requested).unwrap_or_else(|error| error);
     let outcome = match result {
         IdentityResult::Normal { .. } => Outcome::Reply,
         IdentityResult::Timeout => Outcome::Timeout,
@@ -141,16 +215,17 @@ pub fn identify(
 }
 
 fn exchange<L: IdentityLink>(
+    member: Member,
     session: &mut Session<'_, L>,
     stop_requested: &impl Fn() -> bool,
 ) -> Result<IdentityResult, IdentityResult> {
     let (vendor, product) = session.link.usb_id();
-    if (vendor, product) != USB_ID {
+    if (vendor, product) != member.usb_id() {
         return Err(IdentityResult::WrongUsbId { vendor, product });
     }
     check_stop(stop_requested)?;
     session
-        .send(IdentityRequest)
+        .send(IdentityRequest(member))
         .map_err(IdentityResult::Transport)?;
 
     let mut first = [0; 20];
@@ -169,7 +244,7 @@ fn exchange<L: IdentityLink>(
             }
             if valid {
                 session.observe_reply_class(Outcome::Reply, ReplyKind::Identity);
-                return detail(session, stop_requested);
+                return detail(member, session, stop_requested);
             }
         }
         observe_miss(session, frame);
@@ -178,6 +253,7 @@ fn exchange<L: IdentityLink>(
 }
 
 fn detail<L: IdentityLink>(
+    member: Member,
     session: &mut Session<'_, L>,
     stop_requested: &impl Fn() -> bool,
 ) -> Result<IdentityResult, IdentityResult> {
@@ -199,13 +275,13 @@ fn detail<L: IdentityLink>(
             return Err(IdentityResult::WrongManufacturer);
         }
         let family = frame[4];
-        if family != ((PRODUCT >> 16) as u8 & 0x7f) {
+        if family != ((member.product() >> 16) as u8 & 0x7f) {
             session.observe_reply_class(Outcome::Rejected, ReplyKind::Identity);
             miss = IdentityResult::WrongFamily { family };
             continue;
         }
         let subtype = frame[5];
-        if subtype != 0 {
+        if subtype != member.subtype() {
             session.observe_reply_class(Outcome::Rejected, ReplyKind::Identity);
             return Err(IdentityResult::WrongSubtype { subtype });
         }

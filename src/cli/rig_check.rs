@@ -126,13 +126,26 @@ fn print_report(text: &str) -> Result<(), CommandError> {
     output!("{text}")
 }
 
-pub(super) fn spider_v30_identity() -> Result<(), CommandError> {
+pub(super) fn spider_identity(
+    command: variax_workbench::cli_actions::WorkbenchCommand,
+) -> Result<(), CommandError> {
+    use line6_devices::family::spider_v::Member;
     use rig_check::record::Outcome;
+    use variax_workbench::cli_actions::WorkbenchCommand as W;
 
     let _session =
         variax_workbench::session_log::start(variax_workbench::output_paths::rig_check_log());
     let mut terminal = Terminal::from_real_stdin(io::stdout());
-    let record = rig_check::spider_identity::run(&mut terminal);
+    let member = match command {
+        W::RigCheckSpiderV30Identity => Member::V30,
+        W::RigCheckSpiderV60Identity => Member::V60,
+        W::RigCheckSpiderV120Identity => Member::V120,
+        W::RigCheckSpiderV240Identity => Member::V240,
+        W::RigCheckSpiderV240HCIdentity => Member::V240HC,
+        W::RigCheckSpiderV20Identity => Member::V20,
+        _ => unreachable!("Spider identity dispatch"),
+    };
+    let record = rig_check::spider_identity::run(member, &mut terminal);
     if let Some(error) = terminal.take_output_error() {
         return Err(CommandError::stdout(error));
     }
@@ -142,7 +155,10 @@ pub(super) fn spider_v30_identity() -> Result<(), CommandError> {
     match record.outcome {
         Outcome::Passed => Ok(()),
         Outcome::Stopped(reason) => Err(CommandError::cancelled(reason)),
-        Outcome::SkippedByPerson => Err(CommandError::cancelled("Spider V30 identity skipped.")),
+        Outcome::SkippedByPerson => Err(CommandError::cancelled(format!(
+            "{} identity skipped.",
+            member.name()
+        ))),
         Outcome::NotAuthorized(reason) => Err(CommandError::refused(reason)),
         outcome => Err(CommandError::new(
             Status::Incomplete,

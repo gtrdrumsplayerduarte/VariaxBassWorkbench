@@ -53,6 +53,7 @@ impl GatePolicy for OwnerGrants {
             | Operation::VariaxStoreRestore
             | Operation::PodxtStoreRestore
             | Operation::SpiderV30Identity
+            | Operation::SpiderVIdentity
             | Operation::WorkbenchHdIdentity
             | Operation::WorkbenchHdPresetSwitch
             | Operation::WorkbenchHdLibraryRead

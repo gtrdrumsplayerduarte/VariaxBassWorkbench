@@ -103,7 +103,12 @@ fn stale_frames_are_discarded_and_split_replies_are_assembled_across_polls() {
     ]);
     let sends = fake.sends.clone();
     let closes = fake.closes.clone();
-    let report = identify(SpiderLink::new(fake), &Allow, &mut Quiet, || false);
+    let report = identify(
+        SpiderLink::new(Member::V30, fake),
+        &Allow,
+        &mut Quiet,
+        || false,
+    );
     assert!(report.is_identified(), "{report:?}");
     assert_eq!(sends.get(), 1);
     assert_eq!(closes.get(), 1);
@@ -127,7 +132,12 @@ fn disconnect_timeout_and_stop_close_both_directions_once() {
         let fake = ready(replies);
         let sends = fake.sends.clone();
         let closes = fake.closes.clone();
-        let report = identify(SpiderLink::new(fake), &Allow, &mut Quiet, || stop);
+        let report = identify(
+            SpiderLink::new(Member::V30, fake),
+            &Allow,
+            &mut Quiet,
+            || stop,
+        );
         assert_eq!(report.result, expected);
         assert_eq!(report.release, Ok(()));
         assert_eq!(sends.get(), usize::from(!stop));
@@ -140,7 +150,12 @@ fn malformed_record_and_close_failure_remain_separate() {
     let mut fake = ready([Ok(vec![0; 31])]);
     fake.close_fails = true;
     let closes = fake.closes.clone();
-    let report = identify(SpiderLink::new(fake), &Allow, &mut Quiet, || false);
+    let report = identify(
+        SpiderLink::new(Member::V30, fake),
+        &Allow,
+        &mut Quiet,
+        || false,
+    );
     assert!(matches!(report.result, IdentityResult::Transport(_)));
     assert_eq!(report.release, Err("fake close failed".into()));
     assert_eq!(closes.get(), 1);
@@ -150,7 +165,7 @@ fn malformed_record_and_close_failure_remain_separate() {
 fn open_errors_distinguish_busy_and_inaccessible() {
     for (errno, text) in [(libc::EBUSY, "busy"), (libc::EACCES, "inaccessible")] {
         assert!(
-            describe_open(io::Error::from_raw_os_error(errno))
+            describe_open(Member::V30, io::Error::from_raw_os_error(errno))
                 .to_string()
                 .contains(text)
         );
@@ -168,7 +183,7 @@ fn synthetic_sysfs_selects_only_the_unique_v30_and_its_midi_node() {
     fs::create_dir_all(&usb_index).unwrap();
     fs::create_dir_all(&sound).unwrap();
     let probe = || {
-        inventory::probe_spider_with(root, |path| {
+        inventory::probe_spider_with(root, Member::V30, |path| {
             assert_eq!(path, std::path::Path::new("/dev/snd/midiC6D2"));
             Ok(NodeIdentity {
                 inode: inventory::Inode(1, 2),
@@ -210,7 +225,7 @@ fn synthetic_sysfs_selects_only_the_unique_v30_and_its_midi_node() {
         usb_path: path,
         address,
         identity,
-        route: ROUTE,
+        route: route(Member::V30),
     };
     fs::create_dir(card.join("midiC6D3")).unwrap();
     symlink(card.join("midiC6D3"), sound.join("midiC6D3")).unwrap();
@@ -227,4 +242,18 @@ fn synthetic_sysfs_selects_only_the_unique_v30_and_its_midi_node() {
     );
     create_usb(&usb_index.join("3-3"), "5068");
     assert!(probe().unwrap_err().contains("multiple Spider V30"));
+
+    fs::rename(&interface, usb.join("3-2:1.3")).unwrap();
+    fs::write(usb.join("idProduct"), "506f").unwrap();
+    fs::write(usb.join("3-2:1.0/bInterfaceClass"), "01").unwrap();
+    fs::write(usb.join("3-2:1.0/bInterfaceSubClass"), "01").unwrap();
+    let (path, address, _) = inventory::probe_spider_with(root, Member::V20, |node| {
+        assert_eq!(node, std::path::Path::new("/dev/snd/midiC6D2"));
+        Ok(NodeIdentity {
+            inode: inventory::Inode(1, 2),
+            rdev: libc::makedev(116, 10),
+        })
+    })
+    .unwrap();
+    assert_eq!((path.as_str(), address), ("3-2", 12));
 }
