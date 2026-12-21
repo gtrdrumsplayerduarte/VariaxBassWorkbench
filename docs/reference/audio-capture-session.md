@@ -194,8 +194,8 @@ Platform blockers:
 
 | Platform | Available source paths and facts | Exact missing contract and effect |
 | --- | --- | --- |
-| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The x64 INF includes `wdmaudio.inf` and registers audio, render and capture categories. `recording::adapters::offline_asio` is a software contract test, not an ASIO ABI, a device emulator, or a Windows backend. See [#625](#podxt-live-on-macos-and-windows-625). | An inactive WASAPI adapter, tested with fakes, can treat the mix format as a run-time answer. The INF registration is not proof this topology has a bridge pin. ASIO remains optional. The CI jobs do not compile a native adapter. |
-| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only and is not the direct route. The pinned libusb 1.0.27 Darwin backend submits isochronous transfers. See [#625](#podxt-live-on-macos-and-windows-625). | An inactive direct-USB adapter, tested with fakes, can carry the Linux-declared six-byte contract and caller-owned buffers. A real capture still has to confirm the device frame. The eight-byte kext stride does not apply. |
+| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The x64 INF includes `wdmaudio.inf` and registers audio, render and capture categories. `recording::adapters::offline_asio` is a software contract test, not an ASIO ABI, a device emulator, or a Windows backend. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::windows_wasapi` models fake runtime mix-format mapping/refusal, buffers, flags, stop and loss. Silent packets write the declared frame count as zeros; timestamp errors retain samples and mark timing uncertain. A discontinuity on the first buffer is ignored; later discontinuities terminate capture. Float formats are explicitly refused. It has no Windows API or live stream path. The INF registration is not proof this topology has a bridge pin; actual endpoint and mix format remain unknown. ASIO remains optional. |
+| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only and is not the direct route. The pinned libusb 1.0.27 Darwin backend submits isochronous transfers. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::macos_usb` models an inactive direct-USB contract with fakes: interface 0, alternate 1, endpoint `0x82`, bounded caller-owned buffers, eight per-transfer packet results, variable and zero-length packets, endpoint-wide cancellation, completion-gated release, submission refusal, and the Linux-declared six-byte tuple. It has no native transport or device path. A real capture must confirm the physical frame, channel order, valid bits, packet timing and disconnect behavior. The eight-byte kext stride does not apply. |
 
 ### PODxt Live on macOS and Windows (#625)
 
@@ -262,14 +262,18 @@ through this libusb path.
 **macOS recommendation.** Write an inactive direct-USB adapter and test it
 with fakes. It can name interface 0 alternate 1, input `0x82`, the declared
 rate `78125/2`, and two-channel packed 24-bit little-endian frames of six
-bytes, with caller-owned buffers and the cancel and completion behavior
-above. The fake producer emits that declared layout. The adapter does not
+bytes. Each bounded fake transfer carries a packet array with independent
+status and actual length per packet. Empty successful packets add no frames;
+short/full packets are copied separately so buffer gaps cannot become PCM.
+Submission refusal stops new work, endpoint-wide cancellation waits for all
+accepted submissions to complete, and each submitted buffer is released once.
+The fake producer emits that declared layout. The adapter does not
 open a device. The eight-byte kext stride is outside this route, so it does
 not block it. A real capture is what confirms that this POD emits that frame,
 channel order and valid-bit placement, and how this hardware disconnects.
 The Linux declaration is not that measurement. The checkout's
-`MACOS_ADAPTER_BLOCKER` string still names the Core Audio gap. This note
-does not change that constant.
+`MACOS_ADAPTER_BLOCKER` string names the missing native transport and the
+remaining physical capture evidence.
 
 **Windows route.** The same vendor-specific interfaces do not match
 `usbaudio.sys` or `usbaudio2.sys`, which load for USB Audio class devices.
@@ -301,16 +305,22 @@ not a measurement that this topology has a pin the builder accepts.
 ASIO ABI, a device emulator, or a Windows backend. The portable-core CI jobs
 do not compile a native adapter.
 
-**Windows recommendation.** Write an inactive WASAPI adapter and test it with
-fakes. With the vendor driver installed, Windows may offer the POD as a
-WASAPI capture endpoint, and the adapter stores the format returned at open
-instead of a static rate. It does not bake in `78125/2` or the six-byte USB
-frame. The macOS rule against a Line 6 driver does not cover this path. ASIO
-is optional, not the first route; its buffer layout stays unknown and does
-not block the WASAPI adapter. A real machine is what confirms that the
-endpoint is enumerated and which mix format WASAPI returns. The checkout's
-`WINDOWS_ADAPTER_BLOCKER` string still describes the older ASIO gap. This
-note does not change that constant.
+**Windows recommendation.** With the vendor driver installed, Windows may
+offer the POD as a WASAPI capture endpoint. The fake-only
+`windows_wasapi` module maps an injected runtime mix format instead of baking
+in `78125/2` or the six-byte USB frame. It accepts the shared session's
+supported stereo PCM16 rates and gives explicit refusal reasons for other
+rates, channel layouts and sample formats. A Windows endpoint may report
+floating point; this adapter refuses that format in this phase. Silent
+buffers write zero PCM for their reported frame count. Timestamp errors keep
+the packet samples and mark timing uncertain without claiming sample loss. A
+discontinuity on the first buffer is ignored because no prior audio is missing;
+later discontinuities terminate the take. Combined silence/timestamp and
+silence/discontinuity flags are covered with fakes. The adapter has no Windows
+API path. A real machine is still required to confirm endpoint enumeration and
+the actual mix format. ASIO remains optional; its buffer layout is unknown.
+The `WINDOWS_ADAPTER_BLOCKER` string records the missing native adapter and
+actual endpoint evidence.
 
 The task forbids acquiring new SDKs or source files, so the OS contracts cannot
 be filled by guessing API structures or by using another product's defaults.
@@ -335,7 +345,7 @@ counts for criterion 2; it does not imply an adapter or live capability.
 | Criterion | Current implementation or evidence | Status and remaining dependency |
 | --- | --- | --- |
 | 1. Integrate recorder behavior with the common capture API | `ValidatedPlan` and `CaptureSession` own software-file and synthetic Panel sessions; `Take` remains the shared storage/save implementation. The Panel's simulated-callback choice writes generated interleaved S16 into Rust-owned fake halves, submits explicit software notifications to the same `CaptureSession`, and drains into the same `Take`; there is no second queue or Take. An atomic backpressure rejection retains the Panel cursor and permits retrying the same frames; tests verify accepted data and saved WAV chronology. Workflow tests cover both integer clocks, cancellation/restart, exact PCM/WAV payloads, save collision/failure/success, and re-open parsing. | Partial. This adds a portable software workflow only; complete platform/source-planning operations remain outstanding. |
-| 2. Establish each platform adapter contract or record a bounded blocker | Linux has an inactive prepared-handle libasound adapter and fake native-boundary tests. Windows has the version-pinned driver trace, the software-only `offline_asio` contract test, and a recommended inactive WASAPI plan whose format is the runtime mix format. macOS has the vendor-specific route finding, the Linux-declared six-byte direct contract, and libusb 1.0.27 Darwin isochronous submit, cancel and completion. Neither plan is implemented. | Partial. Linux still needs a reviewed acquisition procedure, exact negotiation and physical route evidence. Windows still needs a real enumeration to confirm the endpoint and its mix format; ASIO remains optional. macOS still needs a real isochronous capture to confirm the device frame. The CI jobs do not compile a native adapter. No acquisition or live probe is authorized. |
+| 2. Establish each platform adapter contract or record a bounded blocker | Linux has an inactive prepared-handle libasound adapter and fake native-boundary tests. Windows has `windows_wasapi` fake runtime-format and lifecycle tests plus the version-pinned driver trace; `offline_asio` remains a separate software model. macOS has the fake-only `macos_usb` contract, plus the vendor-specific route finding and libusb 1.0.27 Darwin isochronous submit, cancel and completion evidence. | Partial. Linux still needs a reviewed acquisition procedure, exact negotiation and physical route evidence. Windows still needs native adapter review and real endpoint/mix-format evidence; ASIO remains optional. macOS still needs native transport review and a real isochronous capture to confirm the device frame. CI does not compile native adapters. No acquisition or live probe is authorized. |
 | 3. Admit source records and negotiated format/clock provenance | The frozen registry admits one static Linux PODxt Live declaration. External records remain absent; Windows and macOS facts do not provide an admitted plan or runtime negotiation. | Partial. Requires independently sourced identity/revision, channel map, format, rational clock, backend, and provenance for each additional source. |
 | 4. Preserve bounded queue, chronology, error, recovery, and lifecycle behavior | `CaptureSession` uses bounded chronological audio/dropout events, owner-thread drain, generation checks, terminal errors, recovery events, and stop/cancel ownership. The offline ASIO-style model interleaves borrowed source-order channel buffers, applies the channel map once in `CaptureSession`, and atomically stages only the bounded clock tracker and current chunk. Adapter lifecycle/delivery operations are bound to the exact external session identity and original owner; matching-plan replacement sessions are rejected before state changes. Tests cover bounded staging independent of Take length, malformed foreign-thread notifications, same-thread alternate sessions, fresh foreign-thread sessions, repeated lifecycle, cancel/disconnect/dispose, fresh generations, and late callbacks. | Partial. The offline software tests do not verify native callback ownership, physical stream recovery, or device timing. |
 | 5. Use common controls for admitted native/external plans | Panel offers route, clock, input, and shared start/feed/stop/cancel/save controls; its Linux PODxt test option revalidates the static declaration and routes generated S24 PCM through the ALSA read-result translator and common session. The source-neutral simulated-callback choice is available for 44.1/48 kHz software clocks and uses the common Panel session, Take, and save path. External-plan checks report missing admission fields. | Partial. Both generated-data paths verify offline planning/adapter translation and common Panel lifecycle, but neither negotiates or captures a native stream. An external plan still requires an independently admitted interface record; it cannot be inferred from PODxt, WAV, or synthetic metadata. |
