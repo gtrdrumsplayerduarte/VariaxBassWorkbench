@@ -433,7 +433,7 @@ Other:
   and the final guard reads and releases without restoring a sound. Offline
   fake tests cover these restrictions; audio steps 8.2–8.5 stay unavailable
   ([#267](https://github.com/guirossibrum/VariaxWorkbench/issues/267)).
-- Spider V30 first identity has a Linux ALSA route and a standalone Rig Check command. Offline tests cover attachment selection, timestamp filtering, reply assembly, and checked release. The route remains untested on the amp. See [switch state](switch-state.md) and [#628](https://github.com/guirossibrum/VariaxWorkbench/issues/628).
+- Spider V30 first identity has a Linux ALSA route and a standalone Rig Check command. Offline tests cover attachment selection, timestamp filtering, reply assembly, and checked release. The owner-approved route is available in Linux builds and remains untested on the amp. See [switch state](switch-state.md) and [#542](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7929597178).
 - HD500X has file and static evidence. The owner measured Spider V30 USB MIDI on interface 1, bulk OUT `0x02` and IN `0x82`. The identity exchange remains untested. See the [V30 inventory](research/spider-v30-inventory.md#usb-configuration-measured-on-the-v30).
 - Recording: synthetic audio and WAV files only. A sealed offline source plan
   and prepare boundary exercises bounded file and fake PCM through the shared

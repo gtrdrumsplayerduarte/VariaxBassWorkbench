@@ -41,8 +41,8 @@ pub const G1_OS_DISCOVERY_LOCKED: bool = false;
 /// #114 stays open. The user runs the check. Agents do not.
 pub const G2_IDENTITY_REQUEST_LOCKED: bool = false;
 // Switch path: Spider V30 first identity
-/// Awaiting a native adapter and separate owner approval for the draft identity card (#627).
-pub const SPIDER_V30_IDENTITY_APPROVED: bool = false;
+/// Owner approved the Linux identity-only card on 2026-12-21 (#542, issuecomment-7929597178).
+pub const SPIDER_V30_IDENTITY_APPROVED: bool = true;
 
 /// G2 admission for the Spider V30 identity-only path. Check it before
 /// invoking the attachment's open function.

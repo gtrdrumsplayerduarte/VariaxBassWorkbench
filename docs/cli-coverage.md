@@ -70,7 +70,7 @@ to the owner.
 
 `rig-check spider-v30-identity` opens the standalone Spider V30 identity
 step on Linux. It uses the shared identity gate and the [switch inventory](switch-state.md).
-The owner card remains pending approval. [#628](https://github.com/guirossibrum/VariaxWorkbench/issues/628)
+The [identity-only owner card](test-cards/spider-v30-identity-test-card.md) has approval for the owner’s first run. [#542](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7929597178)
 
 The Workbench HD branch of the shared Open File action uses the same parser
 as `preset inspect FILE`. It prints the format and names from WB2P presets,
