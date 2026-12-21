@@ -27,9 +27,24 @@ macOS Central universal parent SHA-256 is `d69d4d5fb959ea460787dcbde748fb43ea6b8
 
 ## Discovery, first identity and normal-mode ports
 
+**Static identity route.** Windows uses WinMM, with a buffered
+receive path ([#624](https://github.com/guirossibrum/VariaxWorkbench/issues/624)).
+macOS uses CoreMIDI SysEx and a selected CoreMIDI source whose callback
+assembles replies for the identity read ([#542 receive trace](https://github.com/guirossibrum/VariaxWorkbench/issues/542)).
+SetupAPI, Interposer and libusb references elsewhere in the desktop
+software are separate evidence.
+
+**Measured USB mapping.** The owner's V30 exposes standard USB MIDI
+on interface 1 with bulk OUT `0x02` and bulk IN `0x82`. See the
+[measured configuration](spider-v30-inventory.md#usb-configuration-measured-on-the-v30).
+These are the amp's advertised MIDI endpoints. Inferring the wire
+route from the logical MIDI paths and the descriptors gives that
+endpoint pair. A host-specific attachment binding and observed
+identity exchange still need verification.
+
 | Boundary | Windows Remote | macOS Remote | Evidence scope |
 | --- | --- | --- | --- |
-| Discover USB or MIDI candidates | SetupAPI and Interposer `0x10063690`, arrival handling `0x10066030`, WinMM scan `0x10068890` | libusb descriptors/configurations `0x1000f6e19` → `0x1000f6cbc`, CoreMIDI scan `0x100001966` | Candidate inventories. Actual endpoint selection on each OS remains open. |
+| Discover USB or MIDI candidates | SetupAPI and Interposer `0x10063690`, arrival handling `0x10066030`, WinMM scan `0x10068890` | libusb descriptors/configurations `0x1000f6e19` → `0x1000f6cbc`, CoreMIDI scan `0x100001966` | Static candidate inventories. See the logical route and measured USB mapping below. |
 | Select the USB product | `0x10055150`, V30 name xref `0x1005548a` → `0x10171b6c` | `0x1000fb6a8`, V30 name xref `0x1000fb940` → `0x10031a9e7` | V30 static. Both map PID `0x5068` to internal product `0x220000`. |
 | Request and validate identity | `0x10056070` references six bytes at VA `0x1012d044` (file `0x12b644`) | `0x1000fd086` references six bytes at VA `0x10030c996` (file `0x30c996`) | Both request constants and both response checks agree. The V30 decode is explicit. |
 | Attach the editor after identification | Parker normal-mode port construction `0x10054b30` → multiplexer setup `0x10057630`. It registers client indices 0, 1 and optionally 2. | CoreMIDI SysEx send method at `0x100255480`. Parker callback pointers at `0x10036cb40`, `0x10036cb90` and multiplexer RTTI pointer at `0x10036d880`. | Family static. Windows Updater diagnostics name editor, librarian and echo ports and suppress editor/librarian setup outside normal mode. |
@@ -83,7 +98,7 @@ Windows serializer `0x1008e850` initializes a version-2 record writer with the w
 
 ## Driver, maintenance and firmware
 
-**Windows driver.** The INF associates V30 with the AMD64 service and registers audio and MIDI capture/render categories. The main SYS entry at `0x140035520` has KMDF binding imports. The filter entry at `0x14001e000` calls `0x1400012a8`, whose diagnostic and call lead to `KsInitializeDriver`. The driver package has both x86 and x64 user-mode Interposer backends. Ghidra shows Interposer initialization at `0x100013f0`, pipe dispatch at `0x10001730` and messages at `0x10001a10`. The wrappers delegate to backend virtual calls. The package's x86 backend imports `DeviceIoControl`. WinMM and Interposer can therefore be evaluated as distinct Windows adapter candidates. Driver ownership, actual normal-mode route and coexistence with audio remain open. The INF also has a Catalyst-named registration string amid Spider services. Its runtime effect is unresolved. Audio pin names and ASIO availability are static package facts.
+**Windows driver.** The INF associates V30 with the AMD64 service and registers audio and MIDI capture/render categories. The main SYS entry at `0x140035520` has KMDF binding imports. The filter entry at `0x14001e000` calls `0x1400012a8`, whose diagnostic and call lead to `KsInitializeDriver`. The driver package has both x86 and x64 user-mode Interposer backends. Ghidra shows Interposer initialization at `0x100013f0`, pipe dispatch at `0x10001730` and messages at `0x10001a10`. The wrappers delegate to backend virtual calls. The package's x86 backend imports `DeviceIoControl`. WinMM and Interposer can therefore be evaluated as distinct Windows adapter candidates. Driver ownership beyond the static WinMM identity route, other normal-mode operations and coexistence with audio remain open. The INF also has a Catalyst-named registration string amid Spider services. Its runtime effect is unresolved. Audio pin names and ASIO availability are static package facts.
 
 **Vendor maintenance.** Mac Remote has a V30-specific firmware UI definition, and Windows has updater-related resources and shared engine branches. Central's `SpiderVSteps.json` is parsed-identical across platforms and has six model IDs, a maintenance state machine, licence display, DFU/reprogramming states and failure/success paths. Windows Central selects this resource at `0x1025bab0` (xref `0x1025be33` → `0x10485b4c`). The x86_64 macOS selection is `0x10010630e` (xref `0x100106388` → `0x10057a64b`), and arm64 is `0x1000f7db0` (xref `0x1000f7ed8` → `0x100508533`). The resource has additional G10T maintenance states. The symbolized macOS Updater predicate `doesDeviceSupportEmbeddedWirelessReceiver` at `0x1000f1e60` accepts product IDs `0x220001..0x220004`. Its V30 branch is outside that range. Treat built-in wireless as unsupported in the V30 profile based on this artefact. Updater's startup and mode handling demonstrate that editor and boot/update behavior diverge. Its converter at `0x00497880` (xref `0x00497ab1` to diagnostic `0x007f8f88`) is guarded by a device field. It bridges via temporary files to a native converter at `0x0049cfa0`. Applicability of that branch to the pinned SVU remains open.
 
