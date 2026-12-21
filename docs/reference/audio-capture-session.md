@@ -179,9 +179,9 @@ Platform blockers are tied to concrete source and bounded local environment
 checks. The local search covered `/usr/include`, `/usr/local/include`, `/opt`,
 and the existing Cargo registry source cache; it found no Windows SDK
 `audioclient.h`/`mmdeviceapi.h` or macOS Core Audio `AudioHardware.h`,
-`AudioUnit.h`, or AudioQueue headers. The Windows implementation path is ASIO,
-so the Windows SDK header result does not resolve its missing versioned callback
-declarations. An earlier contributor-shell search also
+`AudioUnit.h`, or AudioQueue headers. Those missing headers do not block the
+inactive WASAPI and direct-USB plans below: a fake-tested adapter does not
+compile against them. An earlier contributor-shell search also
 found no `cargo`, `rustc`, or `rustup` on its default `PATH`; that is historical
 environment evidence. The currently provisioned shared pinned toolchain is
 Cargo 1.99.1, rustc 1.99.1, and rustfmt 1.10.0-stable. This toolchain does not
@@ -194,8 +194,8 @@ Platform blockers:
 
 | Platform | Available source paths and facts | Exact missing contract and effect |
 | --- | --- | --- |
-| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The pinned x64 package registers a Wave device and `ASIO PODxt Live`, and that DLL opens a kernel-streaming device interface. See [#625](#podxt-live-on-macos-and-windows-625). | No WASAPI or ASIO adapter. The sample rate and per-channel sample layout are not in the pinned Windows trace. |
-| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only. Direct isochronous USB is the route that does not use that kext. See [#625](#podxt-live-on-macos-and-windows-625). | No Core Audio or direct-USB adapter. The eight-byte host stride is not a sample format, and stop/unplug behavior is not in the trace. |
+| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The x64 INF includes `wdmaudio.inf` and registers audio, render and capture categories. `recording::adapters::offline_asio` is a software contract test, not an ASIO ABI, a device emulator, or a Windows backend. See [#625](#podxt-live-on-macos-and-windows-625). | An inactive WASAPI adapter, tested with fakes, can treat the mix format as a run-time answer. The INF registration is not proof this topology has a bridge pin. ASIO remains optional. The CI jobs do not compile a native adapter. |
+| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only and is not the direct route. The pinned libusb 1.0.27 Darwin backend submits isochronous transfers. See [#625](#podxt-live-on-macos-and-windows-625). | An inactive direct-USB adapter, tested with fakes, can carry the Linux-declared six-byte contract and caller-owned buffers. A real capture still has to confirm the device frame. The eight-byte kext stride does not apply. |
 
 ### PODxt Live on macOS and Windows (#625)
 
@@ -240,43 +240,77 @@ bytes are valid, or how they align. Do not call it packed 24-bit or 24-bit
 inside a 32-bit word. The USB packet's own sample bytes are still the
 six-byte inference, not a capture.
 
-**macOS lifetime.** On start, the kext clears its engine buffers and queues
-isochronous frame lists; a completion can queue the next list. Those buffers
-belong to the kext. The trace does not say which thread calls back, who frees
-a host buffer, or what stop and unplug do. An application `AudioBufferList`
-contract is not in the package. A future direct-USB adapter would own the
-transfer buffers it submits; that ownership is not evidenced on this device.
+**macOS lifetime.** The kext clears its own engine buffers on start. Those
+buffers belong to the kext, and that path is not the direct route. libusb's
+asynchronous API takes a caller-supplied buffer, submits it with
+`libusb_submit_transfer`, and invokes the user callback from the
+event-handling context. `libusb_cancel_transfer` is asynchronous. On macOS,
+cancelling one transfer on an endpoint cancels every transfer on that
+endpoint
+([asynchronous I/O](https://libusb.sourceforge.io/api-1.0/group__libusb__asyncio.html)).
+The pinned copy is libusb 1.0.27 in `libusb1-sys` 0.7.0. Its Darwin backend
+`darwin_submit_transfer` sends `LIBUSB_TRANSFER_TYPE_ISOCHRONOUS` to
+`submit_iso_transfer`. Cancel of that type calls `darwin_abort_transfers`,
+which calls `AbortPipe`; `kIOReturnAborted` becomes
+`LIBUSB_TRANSFER_CANCELLED`. `darwin_async_io_callback` stores the kernel
+status and signals completion. `darwin_handle_transfer_completion` copies
+each packet's status and actual length. If the cached device is already gone,
+cancel returns `LIBUSB_ERROR_NO_DEVICE`. rusb 0.9.4 only classifies an
+isochronous endpoint. It does not submit one. A live adapter would submit
+through this libusb path.
 
-**macOS recommendation.** Write no adapter yet. A Core Audio wrapper has no
-device to open. A direct isochronous wrapper would still be guessing the
-clock, the eight-byte stride, and stop or unplug. The shared session stays on
-the Linux declaration and software fakes.
+**macOS recommendation.** Write an inactive direct-USB adapter and test it
+with fakes. It can name interface 0 alternate 1, input `0x82`, the declared
+rate `78125/2`, and two-channel packed 24-bit little-endian frames of six
+bytes, with caller-owned buffers and the cancel and completion behavior
+above. The fake producer emits that declared layout. The adapter does not
+open a device. The eight-byte kext stride is outside this route, so it does
+not block it. A real capture is what confirms that this POD emits that frame,
+channel order and valid-bit placement, and how this hardware disconnects.
+The Linux declaration is not that measurement. The checkout's
+`MACOS_ADAPTER_BLOCKER` string still names the Core Audio gap. This note
+does not change that constant.
 
 **Windows route.** The same vendor-specific interfaces do not match
 `usbaudio.sys` or `usbaudio2.sys`, which load for USB Audio class devices.
-WASAPI therefore has no class-driver endpoint for this POD. The pinned x64
-package registers Wave capture and render under the friendly name
-`Line 6 PODxt Live`, and a user-mode server named `ASIO PODxt Live` that
-opens a device interface and sends a kernel-streaming property request. That
-path needs the vendor driver. The package has no ARM64 driver image. The
-driver claims both USB interfaces during startup, so a direct claim contends
-with it.
+WASAPI therefore has no in-box class-driver endpoint for this POD. A WDM
+driver that registers the audio category is a separate path, described with
+the clock below. The pinned x64 package registers Wave capture and render
+under the friendly name `Line 6 PODxt Live`, and a user-mode server named
+`ASIO PODxt Live` that opens a device interface and sends a kernel-streaming
+property request. That path needs the vendor driver. The package has no
+ARM64 driver image. The driver claims both USB interfaces during startup, so
+a direct claim contends with it.
 
-**Windows clock, layout and lifetime.** The Windows note does not record the
-sample rate, the sample type, or the bytes in each ASIO channel buffer.
-`timeGetTime` in the DLL is a host timer, not a rate. The Linux knot and the
-Mac integer list are not Windows measurements, and ASIO channel buffers are
-not the USB packet. The app's `offline_asio` model owns two halves per
-channel on the session thread; it is a software test, not the DLL. Driver
-teardown can abort pipes and select a null configuration. Which of those runs
-on ASIO stop, and what an unplug does to a client callback, is not identified.
-The sample rate is the first missing fact. Layout and callback lifetime stay
-open behind it.
+**Windows clock, layout and lifetime.** The Windows note does not record an
+ASIO sample rate, sample type, or the bytes in each ASIO channel buffer.
+`timeGetTime` is a host timer. The Linux knot and the Mac integer list are
+not Windows measurements. That missing ASIO layout does not block WASAPI.
+[Audio Endpoint Builder](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/audio-endpoint-builder-algorithm)
+watches `KSCATEGORY_AUDIO`. When a driver registers that class, the builder
+creates an endpoint for each unconnected bridge pin that has a PCM, AC3 or
+WMV path to a host pin. WASAPI clients open that endpoint and call
+`IAudioClient::GetMixFormat` before `Initialize`; shared mode accepts that
+format
+([device formats](https://learn.microsoft.com/en-us/windows/win32/coreaudio/device-formats)).
+The x64 INF includes `wdmaudio.inf` and registers audio, render and capture
+categories. The study does not quote the category GUID or a bridge pin, so
+this is evidence that an endpoint can appear with the vendor driver installed,
+not a measurement that this topology has a pin the builder accepts.
+`recording::adapters::offline_asio` is a software contract test. It is not an
+ASIO ABI, a device emulator, or a Windows backend. The portable-core CI jobs
+do not compile a native adapter.
 
-**Windows recommendation.** Write no adapter yet. WASAPI has nothing to open
-without the vendor driver. An ASIO wrapper would call a DLL whose buffer
-format and rate are not in the pinned trace, and that DLL is not an ARM64
-binary. Do not copy the Linux six-byte frame in as the Windows layout.
+**Windows recommendation.** Write an inactive WASAPI adapter and test it with
+fakes. With the vendor driver installed, Windows may offer the POD as a
+WASAPI capture endpoint, and the adapter stores the format returned at open
+instead of a static rate. It does not bake in `78125/2` or the six-byte USB
+frame. The macOS rule against a Line 6 driver does not cover this path. ASIO
+is optional, not the first route; its buffer layout stays unknown and does
+not block the WASAPI adapter. A real machine is what confirms that the
+endpoint is enumerated and which mix format WASAPI returns. The checkout's
+`WINDOWS_ADAPTER_BLOCKER` string still describes the older ASIO gap. This
+note does not change that constant.
 
 The task forbids acquiring new SDKs or source files, so the OS contracts cannot
 be filled by guessing API structures or by using another product's defaults.
@@ -301,7 +335,7 @@ counts for criterion 2; it does not imply an adapter or live capability.
 | Criterion | Current implementation or evidence | Status and remaining dependency |
 | --- | --- | --- |
 | 1. Integrate recorder behavior with the common capture API | `ValidatedPlan` and `CaptureSession` own software-file and synthetic Panel sessions; `Take` remains the shared storage/save implementation. The Panel's simulated-callback choice writes generated interleaved S16 into Rust-owned fake halves, submits explicit software notifications to the same `CaptureSession`, and drains into the same `Take`; there is no second queue or Take. An atomic backpressure rejection retains the Panel cursor and permits retrying the same frames; tests verify accepted data and saved WAV chronology. Workflow tests cover both integer clocks, cancellation/restart, exact PCM/WAV payloads, save collision/failure/success, and re-open parsing. | Partial. This adds a portable software workflow only; complete platform/source-planning operations remain outstanding. |
-| 2. Establish each platform adapter contract or record a bounded blocker | Linux has an inactive prepared-handle libasound adapter and fake native-boundary tests. Windows has the version-pinned ASIO static trace and a Rust-owned offline double-buffer/notification model; the latter tests selector response `1` selection without defining native ABI. macOS has the bounded driver declaration/buffer trace; Core Audio mapping remains unresolved. | Partial. Linux still needs a reviewed acquisition procedure, exact negotiation and physical route evidence. Windows still lacks the versioned native ABI, physical source channel/rate contract, and interface admission; macOS requires the matching Core Audio mapping and callback ownership contract. No acquisition or live probe is authorized. |
+| 2. Establish each platform adapter contract or record a bounded blocker | Linux has an inactive prepared-handle libasound adapter and fake native-boundary tests. Windows has the version-pinned driver trace, the software-only `offline_asio` contract test, and a recommended inactive WASAPI plan whose format is the runtime mix format. macOS has the vendor-specific route finding, the Linux-declared six-byte direct contract, and libusb 1.0.27 Darwin isochronous submit, cancel and completion. Neither plan is implemented. | Partial. Linux still needs a reviewed acquisition procedure, exact negotiation and physical route evidence. Windows still needs a real enumeration to confirm the endpoint and its mix format; ASIO remains optional. macOS still needs a real isochronous capture to confirm the device frame. The CI jobs do not compile a native adapter. No acquisition or live probe is authorized. |
 | 3. Admit source records and negotiated format/clock provenance | The frozen registry admits one static Linux PODxt Live declaration. External records remain absent; Windows and macOS facts do not provide an admitted plan or runtime negotiation. | Partial. Requires independently sourced identity/revision, channel map, format, rational clock, backend, and provenance for each additional source. |
 | 4. Preserve bounded queue, chronology, error, recovery, and lifecycle behavior | `CaptureSession` uses bounded chronological audio/dropout events, owner-thread drain, generation checks, terminal errors, recovery events, and stop/cancel ownership. The offline ASIO-style model interleaves borrowed source-order channel buffers, applies the channel map once in `CaptureSession`, and atomically stages only the bounded clock tracker and current chunk. Adapter lifecycle/delivery operations are bound to the exact external session identity and original owner; matching-plan replacement sessions are rejected before state changes. Tests cover bounded staging independent of Take length, malformed foreign-thread notifications, same-thread alternate sessions, fresh foreign-thread sessions, repeated lifecycle, cancel/disconnect/dispose, fresh generations, and late callbacks. | Partial. The offline software tests do not verify native callback ownership, physical stream recovery, or device timing. |
 | 5. Use common controls for admitted native/external plans | Panel offers route, clock, input, and shared start/feed/stop/cancel/save controls; its Linux PODxt test option revalidates the static declaration and routes generated S24 PCM through the ALSA read-result translator and common session. The source-neutral simulated-callback choice is available for 44.1/48 kHz software clocks and uses the common Panel session, Take, and save path. External-plan checks report missing admission fields. | Partial. Both generated-data paths verify offline planning/adapter translation and common Panel lifecycle, but neither negotiates or captures a native stream. An external plan still requires an independently admitted interface record; it cannot be inferred from PODxt, WAV, or synthetic metadata. |
