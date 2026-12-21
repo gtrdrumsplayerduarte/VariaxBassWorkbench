@@ -432,7 +432,7 @@ Other:
   and the final guard reads and releases without restoring a sound. Offline
   fake tests cover these restrictions; audio steps 8.2–8.5 stay unavailable
   ([#267](https://github.com/guirossibrum/VariaxWorkbench/issues/267)).
-- HD500X and Spider V30: files and static traces only. No live device.
+- HD500X has file and static evidence. The owner measured Spider V30 USB MIDI on interface 1, bulk OUT `0x02` and IN `0x82`. The identity exchange remains untested. See the [V30 inventory](research/spider-v30-inventory.md#usb-configuration-measured-on-the-v30).
 - Recording: synthetic audio and WAV files only. A sealed offline source plan
   and prepare boundary exercises bounded file and fake PCM through the shared
   capture session, including checked source tuples, stop and error handling

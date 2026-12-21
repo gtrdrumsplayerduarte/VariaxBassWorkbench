@@ -42,6 +42,26 @@ Addresses are Ghidra virtual addresses in the named image. Direct references and
 
 USB binding for V30 is `0e41:5068` in the driver INF. The same file identifies V60 at `0e41:5069`, V120 at `506a`, V240 at `506b`, 240 head at `506c` and V20 at `506f`. Central assigns logical product IDs `0x220000` to `0x220005` in that order. The macOS selection branch agrees. These tables establish V30 selection at the static level and family membership for the other entries. Vendor USB helper calls, driver bindings, and MIDI entry points alone do not establish which path carries normal editor traffic. The first request/reply and any descriptor-open-to-MIDI transition require further tracing.
 
+## USB configuration measured on the V30
+
+The [owner's Linux descriptor read on 2026-12-21](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7922339106)
+identified `0e41:5068`, USB device release 1.00, full speed, one
+configuration and five interfaces. The configuration exposed no
+vendor-specific interface.
+
+| Interface | Function | Endpoints |
+| --- | --- | --- |
+| 0 | Audio control for the MIDI function | None |
+| 1 | Standard USB MIDI streaming, one cable each way | Bulk OUT `0x02`, bulk IN `0x82`, 64 bytes each |
+| 2 | Audio control for the audio function | None |
+| 3 alt 1 | Audio from the amp | Asynchronous isochronous IN `0x83`, implicit feedback |
+| 4 alt 1 | Audio to the amp | Asynchronous isochronous OUT `0x04`, feedback IN `0x84` |
+
+Both audio directions advertise stereo 16-bit PCM at 48,000 and
+44,100 Hz. The tool could not open the device, so some optional fields were
+unavailable. The installed amp firmware version, identity replies
+and message traffic are unmeasured.
+
 ## Firmware extent
 
 `HEAD` at file offset `0x0c` has 52 bytes, `dinf` at `0x48` has 16, and `data` at `0x60` has 393,318. The declared FORM length consumes all 393,422 source bytes. The zlib stream inflates to exactly 393,192 bytes with SHA-256 `58b058a7310a8f397d5c029f6dc0c0b07e5128dbd027548c060eba797647a0b4`. The length matches a big-endian field in each metadata chunk. The 16-byte value at absolute offset `0x28` equals MD5 of the inflated body. This is a byte-level match and provides no supported security or signature claim.
