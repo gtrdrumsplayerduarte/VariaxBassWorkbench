@@ -20,7 +20,7 @@ rules.
   the new session first. It transfers authority with `ac prepare handoff` and
   `ac accept handoff`, and keeps the Gatekeeper handoff snapshot under
   `backups/gatekeeper/` in step.
-- Lanes claim with `ac claim issue`, work in the AC-managed issue worktree,
+- Lanes claim with `ac claim issue`, work in the lane's own AC worktree,
   and submit the exact tested commit with `ac report work_result ISSUE --head
   SHA --comment URL`. They send blockers with `ac ask issue`.
 - For independent review, AC routes each submitted revision to a free
@@ -50,7 +50,7 @@ The Gatekeeper must complete this checklist in the same coordination cycle
 as each reviewed and verified lane merge. Record the outcome in AC and on the
 GitHub issue.
 
-1. Confirm through AC that the lane and the reviewer have left the clean issue
+1. Confirm through AC that the lane and the reviewer have left the clean lane
    worktree and that its worktree-local jobs have stopped. Review the exact
    head that passed independent review. Prepare the integration candidate
    with `ac prepare integration`, run the required offline merge checks on it,
@@ -65,8 +65,8 @@ GitHub issue.
    for private evidence.
 3. Update each linked GitHub issue with the verified merge and checks.
    Close each issue directly once its acceptance criteria are verified, then
-   run `ac finish issue ISSUE --merge SHA --comment URL` to remove the managed
-   worktree and free the lane. For a published phase of an issue that stays
+   run `ac finish issue ISSUE --merge SHA --comment URL` to release the lane's
+   worktree and free the lane. AC keeps the folder for the lane's next issue. For a published phase of an issue that stays
    open, use `ac record integration` and queue the documented next phase with
    `ac continue issue`. Record pending criteria on open issues.
 4. Decide the next issue AC presents to the Gatekeeper, and keep the lane
@@ -289,13 +289,12 @@ GitHub issues and the VariaxWorkbench project are the work-tracking source of
 truth. Do not recreate or use TODO.md. The README summarizes user-visible
 capabilities. The linked documentation records verification and pending work.
 Respect native dependencies and keep at most one active implementation assignment
-per lane. Aim for one disposable checkout per active lane, about five for this
-project. Add a checkout only while there is a specific task or a hardware
-test procedure that needs it. Once reviewed and tested, integrate durable source
+per lane. Each role has at most one permanent worktree, which AC owns; see
+[Review and merge](#review-and-merge-owner-decision-2026-11-26). Once reviewed and tested, integrate durable source
 changes into `origin/master`. Once that assigned implementation has been
-reviewed, merged and verified, remove its disposable worktree and free the lane
+reviewed, merged and verified, release its worktree with `ac finish issue` to free the lane
 immediately. Track pending acceptance on the issue while freeing the
-checkout and lane. Incomplete or
+lane. Incomplete or
 unmerged implementation still reserves its lane.
 AC holds the lane queues, assignments and review routing; check them with
 `ac report work`. Read `docs/parallel-work.md` for the evidence and cleanup
@@ -369,7 +368,16 @@ The older Agent Coordinator stays retired: do not use its receipts, CI
 approval or auto-merge. `AGENT_COORDINATOR.md` and `docs/archive/roles/` are
 kept for history only; where they disagree with this file, this file applies.
 
-Lane agents work in the AC-managed worktree for their issue, branched from
+**One permanent worktree per role (owner decision 2026-12-21).** AC creates,
+names and reuses every worktree under `.worktrees/ac-managed/`, such as
+`Variax-Lane_1-worktree`. `ac claim issue` puts a lane's folder on the issue's
+branch. The Gatekeeper, Operations and research roles use
+`ac open worktree COMMIT` when they need a checkout. Never create, rename or
+move a worktree, and make no clones, including in `/tmp`. The repository root
+stays on `master`: never switch it, or merge or test in it.
+`ac report worktrees` lists every worktree and flags extras.
+
+Lane agents work in their lane's worktree, on the issue's branch from
 `origin/master`: local commits, no push, no PR, and an AC work result when
 done. Each assignment names its required reading with `--read`, starting with
 `AGENTS.md` and `docs/parallel-work.md` from current `origin/master` for a new
@@ -378,7 +386,7 @@ change and the commit that contains it through AC.
 
 A Gatekeeper reviews the exact head that passed independent review against
 each acceptance criterion and this file. It then merges the branch onto
-current `origin/master` in a throwaway worktree, runs the checks listed under
+current `origin/master` in the Gatekeeper's own AC worktree, runs the checks listed under
 Implementation (plus the crate and probe checks when touched), and pushes that
 tested result to `origin/master`. It also updates the issues and the ledgers
 and completes the
@@ -395,8 +403,8 @@ through AC and the worktree stays in place.
 If review needs changes, AC returns the work to the same lane, session and
 worktree. After the assigned implementation is reviewed, merged and verified
 on `origin/master`, and the lane has left and no process is using the
-worktree, the Gatekeeper preserves its evidence and removes the managed
-worktree with `ac finish issue`. Remove any worktree outside AC with
+worktree, the Gatekeeper preserves its evidence and releases the
+worktree with `ac finish issue`; AC keeps the folder. Remove any worktree outside AC with
 `git worktree remove` without force. Continue tracking pending acceptance on the issue. Move evidence and other durable local files into the
 main checkout's ignored `backups/evidence/issue-NNN/<topic>/` and report their
 new paths. Discard
@@ -408,9 +416,9 @@ can switch to the new path.
 Keep a worktree whose implementation is incomplete or unmerged. Also keep
 active, genuinely unfinished, and protected hardware-test worktrees. A protected
 hardware-test checkout is the separate checkout for that hardware test procedure.
-Removing the disposable worktree of a reviewed, merged and verified
+Releasing the lane worktree of a reviewed, merged and verified
 implementation leaves that procedure checkout in place and frees the lane.
-Sort private evidence out of a dirty completed worktree before removing it,
+Sort private evidence out of a dirty completed worktree before releasing it,
 as `docs/parallel-work.md` describes.
 For a historical checkout, check the associated GitHub issue, merge ancestry,
 unique changes, and conflicts with current work. A clean, obsolete experiment

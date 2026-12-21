@@ -51,9 +51,11 @@ Coordination runs through the host AC dispatcher (see
   follow-up with `ac acknowledge delivery ID` when you begin. Send blockers
   with `ac ask issue`, and use `ac interrupt issue` for a checkpoint before
   stopping. Never end a turn waiting for an answer in chat.
-- Work in the AC-managed worktree for the issue, under
-  `.worktrees/ac-managed/issue-<number>` on branch `ac/issue-<number>`,
-  created from `origin/master`. Leave other agents' worktrees alone.
+- Work in your lane's permanent worktree,
+  `.worktrees/ac-managed/Variax-Lane_<N>-worktree`. `ac claim issue` creates it
+  on first use and switches it to branch `ac/issue-<number>`, created from
+  `origin/master`. Any lane can continue a saved branch in its own folder.
+  Create no other worktree or clone, and leave other agents' worktrees alone.
 - Rebase onto `origin/master` before delivering.
 - Run `scripts/check.sh full` once for delivery and report its test counts;
   use `scripts/check.sh quick TEST_FILTER...` for focused checks while working.
@@ -93,8 +95,8 @@ in the same coordination cycle.
   confirm through AC that the lane and reviewer have left the worktree and
   stopped their jobs. Approve it with `ac approve review`.
 - [ ] Prepare the candidate with `ac prepare integration`, run the required
-  offline merge checks on that exact merge in a throwaway worktree, record
-  them with `ac check integration`, and push only when `origin/master` still
+  offline merge checks on that exact merge in the Gatekeeper's own worktree
+  (`ac open worktree COMMIT`), record them with `ac check integration`, and push only when `origin/master` still
   equals the pinned base. Verify the integrated commit on `origin/master`.
 - [ ] Update each linked GitHub issue with its merge and verification. Close
   each issue once its acceptance criteria are verified. Record any remaining
@@ -121,7 +123,7 @@ reconciles deliveries from before AC was reinstated.
 
 ## Free lanes
 
-A lane is free, and its disposable worktree is removed, as soon as the
+A lane is free, and AC releases its worktree, as soon as the
 assigned implementation has been reviewed, merged and verified on
 `origin/master`. Track acceptance, package acceptance, and later feedback on
 the issue while the lane takes the next job in its AC queue.
@@ -175,26 +177,24 @@ when they help. Put recommendations under Remaining work.
 
 ## Worktree cleanup after merge
 
-Aim for about five implementation worktrees, one per active lane. A temporary
-hardware test or review can require an additional checkout. Review existing
-checkouts against their GitHub issues and current assignments. For each, check
-whether the delivered commit is on verified `origin/master`. For a branch that
-has not merged, compare its unique changes and source conflicts with current
-work. Keep meaningful work for review. Retire a clean, superseded experiment
+Each role has at most one worktree, with a fixed name, and AC keeps it between
+issues. `ac report worktrees` lists them and flags extras. AC refuses to reuse a
+folder that has local files, or commits no branch keeps. Parked and waiting
+issues keep only their branch. Once the assigned implementation is on verified
+`origin/master`, release its worktree and free its lane immediately. Track
+pending acceptance on the issue. Incomplete or unmerged implementation still
+reserves its lane and worktree.
+
+For an extra or historical checkout, check its GitHub issue and whether its
+commits are on verified `origin/master`. Compare unmerged changes with current
+work and keep meaningful work for review. Retire a clean, superseded experiment
 only after confirming it has no remaining purpose and preserving its branch.
-An open issue awaiting feedback, package acceptance, or a hardware test does
-not by itself need an implementation checkout. Once the assigned
-implementation is on verified `origin/master`, remove that disposable
-worktree and free its lane immediately. Track pending acceptance on the
-issue. Incomplete or unmerged
-implementation still reserves its lane and worktree.
 
 Confirm the lane has left and no shell, build, watcher or other process is
 using the worktree or its build path. Review tracked, untracked, and ignored
 files. Keep a checkout whose implementation is incomplete or unmerged. Also
 keep active, genuinely unfinished and protected hardware-test checkouts. Before
-removing any other checkout, including the disposable worktree of a reviewed,
-merged and verified implementation, sort a dirty tree. Move required private
+releasing a lane worktree or removing any other checkout, sort a dirty tree. Move required private
 evidence and owner-requested outputs to a stable, ignored directory under
 `backups/evidence/issue-NNN/<topic>/` in the main checkout. Verify the files and report their new paths.
 Discard rebuildable output, obsolete test binaries and checkout-only scratch
@@ -203,16 +203,14 @@ files. Shared build caches belong under the main checkout's ignored
 For an old borrowed cache, stop its users, move only the cache they still
 need, and tell them the new path before retiring the old checkout.
 
-For an AC-managed issue worktree, preserve its evidence first, then run
+For a lane worktree, preserve its evidence first, then run
 `ac finish issue ISSUE --merge SHA --comment URL`. AC verifies the GitHub
-closure, removes the managed worktree and its local branch, and frees the
-lane; the published commit stays on `origin/master`. For a phase that leaves
+closure, takes the lane's folder off the branch, removes the local branch and
+frees the lane. It keeps the folder; the published commit stays on `origin/master`. For a phase that leaves
 the issue open, use `ac record integration` and `ac continue issue` instead.
-For any other checkout, from outside the worktree, remove one verified
+For an extra checkout, from outside the worktree, remove one verified
 worktree at a time with
-`git worktree remove <validated-worktree-path>`, without force. For the
-disposable worktree of an implementation that has been reviewed, merged and
-verified, do this as soon as the lane has left and nothing is using it. If Git refuses, investigate
+`git worktree remove <validated-worktree-path>`, without force. If Git refuses, investigate
 the reason and retry only after resolving it. Keep the branch and confirm the
 worktree is gone from `git worktree list`.
 
@@ -239,7 +237,7 @@ checks use `gatekeeper` with `CARGO_INCREMENTAL=0`; Mac check upload bundles use
 `operations-1`. Create `laneN-darwin` or `laneN-windows` only when an issue
 requires that target. Do not create probe, baseline, review or temporary caches.
 Reuse the lane cache across issues. Never copy a repository, worktree or cache,
-or build into another issue worktree. Operations reviewers read code rather
+or build into another role's worktree. Operations reviewers read code rather
 than rebuild when the lane's reported checks suffice.
 
 Use `scripts/check.sh quick TEST_FILTER...` while working and
