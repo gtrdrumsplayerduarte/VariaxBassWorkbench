@@ -194,8 +194,8 @@ Platform blockers:
 
 | Platform | Available source paths and facts | Exact missing contract and effect |
 | --- | --- | --- |
-| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The x64 INF includes `wdmaudio.inf` and registers audio, render and capture categories. `recording::adapters::offline_asio` is a software contract test, not an ASIO ABI, a device emulator, or a Windows backend. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::windows_wasapi` models fake runtime mix-format mapping/refusal, buffers, flags, stop and loss. It has no Windows API or live stream path. The INF registration is not proof this topology has a bridge pin; actual endpoint and mix format remain unknown. ASIO remains optional. |
-| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only and is not the direct route. The pinned libusb 1.0.27 Darwin backend submits isochronous transfers. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::macos_usb` models an inactive direct-USB contract with fakes: interface 0, alternate 1, endpoint `0x82`, bounded caller-owned buffers, variable packet lengths, endpoint-wide cancellation, completion-gated release, and the Linux-declared six-byte tuple. It has no native transport or device path. A real capture must confirm the physical frame, channel order, valid bits, packet timing and disconnect behavior. The eight-byte kext stride does not apply. |
+| Windows | The saved descriptor is vendor-specific, so the in-box USB Audio class drivers do not publish it. The x64 INF includes `wdmaudio.inf` and registers audio, render and capture categories. `recording::adapters::offline_asio` is a software contract test, not an ASIO ABI, a device emulator, or a Windows backend. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::windows_wasapi` models fake runtime mix-format mapping/refusal, buffers, flags, stop and loss. Silent packets write the declared frame count as zeros; timestamp errors retain samples and mark timing uncertain. A discontinuity on the first buffer is ignored; later discontinuities terminate capture. Float formats are explicitly refused. It has no Windows API or live stream path. The INF registration is not proof this topology has a bridge pin; actual endpoint and mix format remain unknown. ASIO remains optional. |
+| macOS | The same vendor-specific interfaces are not an Apple USB Audio class device. The 7.6.8 kext is Intel-only and is not the direct route. The pinned libusb 1.0.27 Darwin backend submits isochronous transfers. See [#625](#podxt-live-on-macos-and-windows-625). | `adapters::macos_usb` models an inactive direct-USB contract with fakes: interface 0, alternate 1, endpoint `0x82`, bounded caller-owned buffers, eight per-transfer packet results, variable and zero-length packets, endpoint-wide cancellation, completion-gated release, submission refusal, and the Linux-declared six-byte tuple. It has no native transport or device path. A real capture must confirm the physical frame, channel order, valid bits, packet timing and disconnect behavior. The eight-byte kext stride does not apply. |
 
 ### PODxt Live on macOS and Windows (#625)
 
@@ -262,8 +262,12 @@ through this libusb path.
 **macOS recommendation.** Write an inactive direct-USB adapter and test it
 with fakes. It can name interface 0 alternate 1, input `0x82`, the declared
 rate `78125/2`, and two-channel packed 24-bit little-endian frames of six
-bytes, with caller-owned buffers and the cancel and completion behavior
-above. The fake producer emits that declared layout. The adapter does not
+bytes. Each bounded fake transfer carries a packet array with independent
+status and actual length per packet. Empty successful packets add no frames;
+short/full packets are copied separately so buffer gaps cannot become PCM.
+Submission refusal stops new work, endpoint-wide cancellation waits for all
+accepted submissions to complete, and each submitted buffer is released once.
+The fake producer emits that declared layout. The adapter does not
 open a device. The eight-byte kext stride is outside this route, so it does
 not block it. A real capture is what confirms that this POD emits that frame,
 channel order and valid-bit placement, and how this hardware disconnects.
@@ -306,9 +310,14 @@ offer the POD as a WASAPI capture endpoint. The fake-only
 `windows_wasapi` module maps an injected runtime mix format instead of baking
 in `78125/2` or the six-byte USB frame. It accepts the shared session's
 supported stereo PCM16 rates and gives explicit refusal reasons for other
-rates, channel layouts and sample formats. Fake tests cover silent buffers,
-discontinuity, timestamp errors, stop and device loss. It has no Windows API
-path. A real machine is still required to confirm endpoint enumeration and
+rates, channel layouts and sample formats. A Windows endpoint may report
+floating point; this adapter refuses that format in this phase. Silent
+buffers write zero PCM for their reported frame count. Timestamp errors keep
+the packet samples and mark timing uncertain without claiming sample loss. A
+discontinuity on the first buffer is ignored because no prior audio is missing;
+later discontinuities terminate the take. Combined silence/timestamp and
+silence/discontinuity flags are covered with fakes. The adapter has no Windows
+API path. A real machine is still required to confirm endpoint enumeration and
 the actual mix format. ASIO remains optional; its buffer layout is unknown.
 The `WINDOWS_ADAPTER_BLOCKER` string records the missing native adapter and
 actual endpoint evidence.

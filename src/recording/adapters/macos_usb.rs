@@ -16,17 +16,22 @@ pub const PODXT_USB_INTERFACE: u8 = 0;
 pub const PODXT_USB_ALTERNATE: u8 = 1;
 pub const PODXT_CAPTURE_ENDPOINT: u8 = 0x82;
 pub const PODXT_MAX_ISO_PACKET_BYTES: usize = 252;
+pub const ISO_PACKETS_PER_TRANSFER: usize = 8;
 const MAX_TRANSFER_COUNT: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IsoPacket {
+    /// Zero is success; nonzero is this packet's terminal status.
+    pub status: i32,
+    pub actual_length: usize,
+    pub bytes: Vec<u8>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IsoPacketCompletion {
     pub transfer_id: usize,
-    /// Zero is success; nonzero is the fake transport's terminal packet status.
-    pub status: i32,
-    pub actual_length: usize,
-    /// Payload supplied by the fake callback. The adapter copies it into its
-    /// own stable transfer buffer before calling the common capture session.
-    pub bytes: Vec<u8>,
+    /// One native transfer contains a fixed packet array, not one audio chunk.
+    pub packets: Vec<IsoPacket>,
 }
 
 mod transport_sealed {
@@ -42,8 +47,9 @@ pub trait MacIsochronousTransport: transport_sealed::Sealed {
         interface: u8,
         alternate: u8,
         endpoint: u8,
-        capacity: usize,
-    );
+        packet_capacity: usize,
+        packet_count: usize,
+    ) -> Result<(), i32>;
     /// Cancels every outstanding transfer submitted for this endpoint.
     fn cancel_endpoint(&mut self, endpoint: u8);
     fn poll_completion(&mut self) -> Option<IsoPacketCompletion>;
@@ -58,7 +64,14 @@ pub enum MacUsbError {
     UnexpectedTransfer(usize),
     PacketStatus(i32),
     InvalidPacketLength,
+    SubmitRefused(i32),
     CleanupPending,
+}
+
+pub struct MacUsbStartError<T: MacIsochronousTransport> {
+    pub error: MacUsbError,
+    /// Accepted submissions remain owned here until cancellation completions.
+    pub capture: Option<Box<MacUsbCapture<T>>>,
 }
 
 impl From<CaptureError> for MacUsbError {
@@ -110,7 +123,7 @@ impl MacUsbCapturePlan {
             transport,
             slots: (0..self.transfer_count)
                 .map(|_| TransferSlot {
-                    bytes: vec![0; PODXT_MAX_ISO_PACKET_BYTES],
+                    bytes: vec![0; PODXT_MAX_ISO_PACKET_BYTES * ISO_PACKETS_PER_TRANSFER],
                     in_flight: false,
                     released: false,
                 })
@@ -128,24 +141,53 @@ pub struct PreparedMacUsbCapture<T: MacIsochronousTransport> {
 }
 
 impl<T: MacIsochronousTransport> PreparedMacUsbCapture<T> {
-    pub fn start(self, generation: u64) -> Result<MacUsbCapture<T>, MacUsbError> {
-        let session = CaptureSession::start(self.plan, generation)?;
+    pub fn start(self, generation: u64) -> Result<MacUsbCapture<T>, MacUsbStartError<T>> {
+        let Self {
+            plan,
+            transport,
+            slots,
+        } = self;
+        let session = match CaptureSession::start(plan, generation) {
+            Ok(session) => session,
+            Err(error) => {
+                return Err(MacUsbStartError {
+                    error: MacUsbError::Capture(error),
+                    capture: None,
+                });
+            }
+        };
         let mut stream = MacUsbCapture {
-            transport: self.transport,
-            slots: self.slots,
+            transport,
+            slots,
             session,
             state: State::Running,
             pending_end: None,
             owner: PhantomData,
         };
         for id in 0..stream.slots.len() {
-            stream.transport.submit(
+            if let Err(code) = stream.transport.submit(
                 id,
                 PODXT_USB_INTERFACE,
                 PODXT_USB_ALTERNATE,
                 PODXT_CAPTURE_ENDPOINT,
                 PODXT_MAX_ISO_PACKET_BYTES,
-            );
+                ISO_PACKETS_PER_TRANSFER,
+            ) {
+                stream.slots[id].released = true;
+                let _ = stream.session.adapter_failure(generation, code);
+                stream.state = State::Cancelling;
+                stream.pending_end = Some(EndKind::Failure);
+                if stream.slots.iter().any(|slot| slot.in_flight) {
+                    stream.transport.cancel_endpoint(PODXT_CAPTURE_ENDPOINT);
+                } else {
+                    stream.state = State::Ended;
+                    let _ = stream.session.stop();
+                }
+                return Err(MacUsbStartError {
+                    error: MacUsbError::SubmitRefused(code),
+                    capture: Some(Box::new(stream)),
+                });
+            }
             stream.slots[id].in_flight = true;
         }
         Ok(stream)
@@ -195,57 +237,75 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
         let Some(completion) = self.transport.poll_completion() else {
             return Ok(None);
         };
-        let Some(slot) = self.slots.get_mut(completion.transfer_id) else {
+        let Some(slot) = self.slots.get(completion.transfer_id) else {
             return self.fail(MacUsbError::UnexpectedTransfer(completion.transfer_id));
         };
         if !slot.in_flight || slot.released {
             return self.fail(MacUsbError::UnexpectedTransfer(completion.transfer_id));
         }
-        slot.in_flight = false;
-        if completion.status != 0 {
-            self.transport.release_transfer(completion.transfer_id);
-            self.slots[completion.transfer_id].released = true;
-            return self.fail(MacUsbError::PacketStatus(completion.status));
+        self.slots[completion.transfer_id].in_flight = false;
+        if completion.packets.len() > ISO_PACKETS_PER_TRANSFER {
+            return self.completed_transfer_failed(
+                completion.transfer_id,
+                MacUsbError::InvalidPacketLength,
+            );
         }
-        if completion.actual_length != completion.bytes.len()
-            || completion.actual_length > PODXT_MAX_ISO_PACKET_BYTES
-            || completion.actual_length > STREAM_CHUNK_BYTES_MAX
-        {
-            self.transport.release_transfer(completion.transfer_id);
-            self.slots[completion.transfer_id].released = true;
-            return self.fail(MacUsbError::InvalidPacketLength);
-        }
-        if completion.actual_length == 0 || !completion.actual_length.is_multiple_of(6) {
-            self.transport.release_transfer(completion.transfer_id);
-            self.slots[completion.transfer_id].released = true;
-            return self.fail(MacUsbError::Capture(if completion.actual_length == 0 {
-                CaptureError::EmptyChunk
-            } else {
-                CaptureError::MisalignedChunk
-            }));
-        }
-        slot.bytes[..completion.actual_length].copy_from_slice(&completion.bytes);
-        let frames = completion.actual_length / 6;
-        if let Err(error) = self
-            .session
-            .callback_software_chunk(
-                self.session.generation(),
-                &slot.bytes[..completion.actual_length],
-            )
-            .and_then(|()| self.session.drain().map(|_| ()))
-        {
-            self.transport.release_transfer(completion.transfer_id);
-            self.slots[completion.transfer_id].released = true;
-            return self.fail(MacUsbError::Capture(error));
+        let mut frames = 0;
+        for packet in completion.packets {
+            if packet.status != 0 {
+                return self.completed_transfer_failed(
+                    completion.transfer_id,
+                    MacUsbError::PacketStatus(packet.status),
+                );
+            }
+            if packet.actual_length != packet.bytes.len()
+                || packet.actual_length > PODXT_MAX_ISO_PACKET_BYTES
+                || packet.actual_length > STREAM_CHUNK_BYTES_MAX
+            {
+                return self.completed_transfer_failed(
+                    completion.transfer_id,
+                    MacUsbError::InvalidPacketLength,
+                );
+            }
+            if packet.actual_length == 0 {
+                continue;
+            }
+            if !packet.actual_length.is_multiple_of(6) {
+                return self.completed_transfer_failed(
+                    completion.transfer_id,
+                    MacUsbError::Capture(CaptureError::MisalignedChunk),
+                );
+            }
+            let slot = &mut self.slots[completion.transfer_id];
+            slot.bytes[..packet.actual_length].copy_from_slice(&packet.bytes);
+            if let Err(error) = self
+                .session
+                .callback_software_chunk(
+                    self.session.generation(),
+                    &slot.bytes[..packet.actual_length],
+                )
+                .and_then(|()| self.session.drain().map(|_| ()))
+            {
+                return self.completed_transfer_failed(
+                    completion.transfer_id,
+                    MacUsbError::Capture(error),
+                );
+            }
+            frames += packet.actual_length / 6;
         }
         let id = completion.transfer_id;
-        self.transport.submit(
+        if let Err(code) = self.transport.submit(
             id,
             PODXT_USB_INTERFACE,
             PODXT_USB_ALTERNATE,
             PODXT_CAPTURE_ENDPOINT,
             PODXT_MAX_ISO_PACKET_BYTES,
-        );
+            ISO_PACKETS_PER_TRANSFER,
+        ) {
+            self.transport.release_transfer(id);
+            self.slots[id].released = true;
+            return self.fail(MacUsbError::SubmitRefused(code));
+        }
         self.slots[id].in_flight = true;
         Ok(Some(frames))
     }
@@ -262,16 +322,27 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
         self.begin_shutdown(EndKind::Disconnect)
     }
 
+    fn completed_transfer_failed(
+        &mut self,
+        id: usize,
+        error: MacUsbError,
+    ) -> Result<Option<usize>, MacUsbError> {
+        self.transport.release_transfer(id);
+        self.slots[id].released = true;
+        self.fail(error)
+    }
+
     fn fail(&mut self, error: MacUsbError) -> Result<Option<usize>, MacUsbError> {
         let reported = error.clone();
         let capture = match error {
             MacUsbError::Capture(error) => error,
-            MacUsbError::PacketStatus(code) => CaptureError::AdapterFailure(code),
+            MacUsbError::PacketStatus(code) | MacUsbError::SubmitRefused(code) => {
+                CaptureError::AdapterFailure(code)
+            }
             _ => CaptureError::AdapterFailure(i32::MIN),
         };
         let code = match &capture {
             CaptureError::AdapterFailure(code) => *code,
-            CaptureError::EmptyChunk => -1,
             CaptureError::MisalignedChunk => -2,
             _ => i32::MIN,
         };
@@ -280,7 +351,11 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
             .adapter_failure(self.session.generation(), code);
         self.state = State::Cancelling;
         self.pending_end = Some(EndKind::Failure);
-        self.transport.cancel_endpoint(PODXT_CAPTURE_ENDPOINT);
+        if self.slots.iter().any(|slot| slot.in_flight) {
+            self.transport.cancel_endpoint(PODXT_CAPTURE_ENDPOINT);
+        } else {
+            let _ = self.finish_shutdown();
+        }
         Err(reported)
     }
 
@@ -292,8 +367,14 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
             self.state = State::Cancelling;
             self.pending_end = Some(kind);
             self.transport.cancel_endpoint(PODXT_CAPTURE_ENDPOINT);
+        } else if kind == EndKind::Disconnect && self.pending_end != Some(EndKind::Failure) {
+            self.pending_end = Some(EndKind::Disconnect);
+            let _ = self.session.disconnect();
         }
-        if self.pending_end != Some(kind) && self.pending_end != Some(EndKind::Failure) {
+        if self.pending_end != Some(kind)
+            && self.pending_end != Some(EndKind::Failure)
+            && !(kind == EndKind::Disconnect && self.pending_end == Some(EndKind::Disconnect))
+        {
             return Err(MacUsbError::Capture(CaptureError::Stopped));
         }
         if self.advance_shutdown()? {
@@ -304,6 +385,9 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
     }
 
     fn advance_shutdown(&mut self) -> Result<bool, MacUsbError> {
+        if !self.slots.iter().any(|slot| slot.in_flight) {
+            return self.finish_shutdown();
+        }
         let Some(completion) = self.transport.poll_completion() else {
             return Ok(false);
         };
@@ -319,6 +403,10 @@ impl<T: MacIsochronousTransport> MacUsbCapture<T> {
         if self.slots.iter().any(|slot| slot.in_flight) {
             return Ok(false);
         }
+        self.finish_shutdown()
+    }
+
+    fn finish_shutdown(&mut self) -> Result<bool, MacUsbError> {
         let end = self.pending_end.take().unwrap_or(EndKind::Stop);
         let result = match end {
             EndKind::Stop => self.session.stop(),
@@ -341,7 +429,9 @@ mod tests {
 
     #[derive(Default)]
     struct FakeTransport {
-        submissions: Vec<(usize, u8, u8, u8, usize)>,
+        submissions: Vec<(usize, u8, u8, u8, usize, usize)>,
+        submit_calls: usize,
+        refuse_submit_at: Option<usize>,
         completions: VecDeque<IsoPacketCompletion>,
         cancels: Vec<u8>,
         releases: Vec<usize>,
@@ -356,9 +446,21 @@ mod tests {
             alternate: u8,
             endpoint: u8,
             capacity: usize,
-        ) {
-            self.submissions
-                .push((transfer_id, interface, alternate, endpoint, capacity));
+            packet_count: usize,
+        ) -> Result<(), i32> {
+            self.submit_calls += 1;
+            if self.refuse_submit_at == Some(self.submit_calls) {
+                return Err(-9);
+            }
+            self.submissions.push((
+                transfer_id,
+                interface,
+                alternate,
+                endpoint,
+                capacity,
+                packet_count,
+            ));
+            Ok(())
         }
         fn cancel_endpoint(&mut self, endpoint: u8) {
             self.cancels.push(endpoint);
@@ -381,15 +483,21 @@ mod tests {
             .unwrap()
             .prepare(FakeTransport::default())
             .start(41)
-            .unwrap()
+            .unwrap_or_else(|error| panic!("unexpected start error: {:?}", error.error))
     }
 
-    fn packet(id: usize, bytes: Vec<u8>) -> IsoPacketCompletion {
-        IsoPacketCompletion {
-            transfer_id: id,
+    fn packet(bytes: Vec<u8>) -> IsoPacket {
+        IsoPacket {
             status: 0,
             actual_length: bytes.len(),
             bytes,
+        }
+    }
+
+    fn completion(id: usize, packets: Vec<IsoPacket>) -> IsoPacketCompletion {
+        IsoPacketCompletion {
+            transfer_id: id,
+            packets,
         }
     }
 
@@ -398,16 +506,19 @@ mod tests {
         let mut stream = start(2);
         assert_eq!(
             stream.transport.submissions,
-            [(0, 0, 1, 0x82, 252), (1, 0, 1, 0x82, 252),]
+            [
+                (0, 0, 1, 0x82, 252, ISO_PACKETS_PER_TRANSFER),
+                (1, 0, 1, 0x82, 252, ISO_PACKETS_PER_TRANSFER),
+            ]
         );
         stream
             .transport
             .completions
-            .push_back(packet(0, [1, 2, 3, 4, 5, 6].repeat(42)));
+            .push_back(completion(0, vec![packet([1, 2, 3, 4, 5, 6].repeat(42))]));
         stream
             .transport
             .completions
-            .push_back(packet(1, vec![7, 8, 9, 10, 11, 12]));
+            .push_back(completion(1, vec![packet(vec![7, 8, 9, 10, 11, 12])]));
         assert_eq!(stream.poll(), Ok(Some(42)));
         assert_eq!(stream.poll(), Ok(Some(1)));
         assert_eq!(
@@ -422,20 +533,16 @@ mod tests {
         assert_eq!(stream.stop(), Err(MacUsbError::CleanupPending));
         assert_eq!(stream.transport.cancels, [PODXT_CAPTURE_ENDPOINT]);
         assert!(stream.transport.releases.is_empty());
-        stream.transport.completions.push_back(IsoPacketCompletion {
-            transfer_id: 0,
-            status: -1,
-            actual_length: 0,
-            bytes: vec![],
-        });
+        stream
+            .transport
+            .completions
+            .push_back(completion(0, vec![]));
         assert_eq!(stream.poll(), Ok(None));
         assert_eq!(stream.transport.releases, [0]);
-        stream.transport.completions.push_back(IsoPacketCompletion {
-            transfer_id: 1,
-            status: -1,
-            actual_length: 0,
-            bytes: vec![],
-        });
+        stream
+            .transport
+            .completions
+            .push_back(completion(1, vec![]));
         assert_eq!(stream.poll(), Ok(Some(0)));
         assert_eq!(stream.transport.releases, [0, 1]);
         assert_eq!(
@@ -445,22 +552,126 @@ mod tests {
     }
 
     #[test]
+    fn one_transfer_failure_finishes_without_waiting_for_a_nonexistent_completion() {
+        let mut stream = start(1);
+        stream.transport.completions.push_back(completion(
+            0,
+            vec![IsoPacket {
+                status: -5,
+                actual_length: 0,
+                bytes: vec![],
+            }],
+        ));
+        assert_eq!(stream.poll(), Err(MacUsbError::PacketStatus(-5)));
+        assert_eq!(stream.transport.releases, [0]);
+        assert!(stream.transport.cancels.is_empty());
+        assert_eq!(
+            stream.session().retained_error(),
+            Some(CaptureError::AdapterFailure(-5))
+        );
+        assert_eq!(stream.stop(), Ok(()));
+    }
+
+    #[test]
+    fn one_transfer_completion_contains_multiple_independent_packets_and_empty_packets_resubmit() {
+        let mut stream = start(1);
+        stream
+            .transport
+            .completions
+            .push_back(completion(0, vec![packet(vec![])]));
+        assert_eq!(stream.poll(), Ok(Some(0)));
+        assert_eq!(stream.transport.submissions.len(), 2);
+
+        let short = vec![1, 2, 3, 4, 5, 6];
+        let full = [7, 8, 9, 10, 11, 12].repeat(42);
+        stream.transport.completions.push_back(completion(
+            0,
+            vec![packet(short.clone()), packet(full.clone())],
+        ));
+        assert_eq!(stream.poll(), Ok(Some(43)));
+        assert_eq!(stream.session().take().pcm(), [short, full].concat());
+    }
+
+    #[test]
+    fn refused_initial_and_resubmissions_report_errors_and_wait_for_accepted_transfers() {
+        let capture_plan = MacUsbCapturePlan::new(plan(), 3).unwrap();
+        let transport = FakeTransport {
+            refuse_submit_at: Some(3),
+            ..Default::default()
+        };
+        let mut start_error = match capture_plan.prepare(transport).start(41) {
+            Err(error) => error,
+            Ok(_) => panic!("expected fake submission refusal"),
+        };
+        assert_eq!(start_error.error, MacUsbError::SubmitRefused(-9));
+        assert_eq!(
+            start_error.capture.as_ref().unwrap().transport.cancels,
+            [PODXT_CAPTURE_ENDPOINT]
+        );
+        let capture = start_error.capture.as_mut().unwrap();
+        capture
+            .transport
+            .completions
+            .push_back(completion(0, vec![]));
+        assert_eq!(capture.poll(), Ok(None));
+        assert_eq!(capture.transport.releases, [0]);
+        capture
+            .transport
+            .completions
+            .push_back(completion(1, vec![]));
+        assert_eq!(capture.poll(), Ok(Some(0)));
+        assert_eq!(capture.transport.releases, [0, 1]);
+        assert_eq!(
+            capture.session().retained_error(),
+            Some(CaptureError::AdapterFailure(-9))
+        );
+
+        let capture_plan = MacUsbCapturePlan::new(plan(), 1).unwrap();
+        let transport = FakeTransport {
+            refuse_submit_at: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(
+            match capture_plan.prepare(transport).start(41) {
+                Err(error) => error.error,
+                Ok(_) => panic!("expected fake submission refusal"),
+            },
+            MacUsbError::SubmitRefused(-9)
+        );
+
+        let mut stream = start(1);
+        stream.transport.refuse_submit_at = Some(2);
+        stream
+            .transport
+            .completions
+            .push_back(completion(0, vec![packet(vec![1, 2, 3, 4, 5, 6])]));
+        assert_eq!(stream.poll(), Err(MacUsbError::SubmitRefused(-9)));
+        assert_eq!(stream.transport.releases, [0]);
+        assert!(stream.transport.cancels.is_empty());
+        assert_eq!(
+            stream.session().retained_error(),
+            Some(CaptureError::AdapterFailure(-9))
+        );
+        assert_eq!(stream.stop(), Ok(()));
+    }
+
+    #[test]
     fn packet_failure_and_disconnect_preserve_session_errors_and_cancel_every_transfer() {
         let mut failed = start(2);
-        failed.transport.completions.push_back(IsoPacketCompletion {
-            transfer_id: 0,
-            status: -5,
-            actual_length: 0,
-            bytes: vec![],
-        });
+        failed.transport.completions.push_back(completion(
+            0,
+            vec![IsoPacket {
+                status: -5,
+                actual_length: 0,
+                bytes: vec![],
+            }],
+        ));
         assert_eq!(failed.poll(), Err(MacUsbError::PacketStatus(-5)));
         assert_eq!(failed.transport.cancels, [PODXT_CAPTURE_ENDPOINT]);
-        failed.transport.completions.push_back(IsoPacketCompletion {
-            transfer_id: 1,
-            status: -1,
-            actual_length: 0,
-            bytes: vec![],
-        });
+        failed
+            .transport
+            .completions
+            .push_back(completion(1, vec![]));
         assert_eq!(failed.poll(), Ok(Some(0)));
         assert_eq!(
             failed.session().retained_error(),
@@ -468,16 +679,12 @@ mod tests {
         );
 
         let mut disconnected = start(1);
+        assert_eq!(disconnected.stop(), Err(MacUsbError::CleanupPending));
         assert_eq!(disconnected.disconnect(), Err(MacUsbError::CleanupPending));
         disconnected
             .transport
             .completions
-            .push_back(IsoPacketCompletion {
-                transfer_id: 0,
-                status: -1,
-                actual_length: 0,
-                bytes: vec![],
-            });
+            .push_back(completion(0, vec![]));
         assert_eq!(
             disconnected.poll(),
             Err(MacUsbError::Capture(CaptureError::Disconnected))
@@ -494,7 +701,7 @@ mod tests {
         unaligned
             .transport
             .completions
-            .push_back(packet(0, vec![1, 2, 3]));
+            .push_back(completion(0, vec![packet(vec![1, 2, 3])]));
         assert_eq!(
             unaligned.poll(),
             Err(MacUsbError::Capture(CaptureError::MisalignedChunk))
@@ -503,7 +710,7 @@ mod tests {
         oversized
             .transport
             .completions
-            .push_back(packet(0, vec![0; 258]));
+            .push_back(completion(0, vec![packet(vec![0; 258])]));
         assert_eq!(oversized.poll(), Err(MacUsbError::InvalidPacketLength));
         let integer = ValidatedPlan::software_synthetic(
             44_100,

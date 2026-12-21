@@ -112,6 +112,8 @@ impl PreparedWasapiCapture {
         Ok(WasapiCapture {
             session: CaptureSession::start(self.plan, generation)?,
             ended: false,
+            received_buffer: false,
+            timing_uncertain: false,
             owner: PhantomData,
         })
     }
@@ -120,6 +122,8 @@ impl PreparedWasapiCapture {
 pub struct WasapiCapture {
     session: CaptureSession,
     ended: bool,
+    received_buffer: bool,
+    timing_uncertain: bool,
     owner: PhantomData<Rc<()>>,
 }
 
@@ -128,22 +132,24 @@ impl WasapiCapture {
         &self.session
     }
 
+    /// True after any packet reports an uncertain timestamp. Its PCM is kept.
+    pub fn timing_uncertain(&self) -> bool {
+        self.timing_uncertain
+    }
+
     /// Feeds one bounded shared-session buffer from an injected endpoint.
     pub fn complete_buffer(
         &mut self,
         generation: u64,
         flags: WasapiBufferFlags,
+        frame_count: usize,
         bytes: &[u8],
     ) -> Result<usize, WasapiError> {
         if self.ended {
             return Err(WasapiError::Capture(CaptureError::Stopped));
         }
-        if flags.timestamp_error {
-            let error = self.session.adapter_failure(generation, -1).unwrap_err();
-            self.ended = true;
-            return Err(WasapiError::Capture(error));
-        }
-        if flags.data_discontinuity {
+        self.timing_uncertain |= flags.timestamp_error;
+        if flags.data_discontinuity && self.received_buffer {
             let error = self
                 .session
                 .adapter_discontinuity(generation, -2)
@@ -151,11 +157,28 @@ impl WasapiCapture {
             self.ended = true;
             return Err(WasapiError::Capture(error));
         }
-        if flags.silent {
+        let byte_count = frame_count
+            .checked_mul(4)
+            .filter(|count| *count <= crate::recording::STREAM_CHUNK_BYTES_MAX)
+            .ok_or(WasapiError::Capture(CaptureError::MisalignedChunk))?;
+        if byte_count == 0 {
+            self.received_buffer = true;
             return Ok(0);
         }
-        self.session.callback_software_chunk(generation, bytes)?;
-        Ok(self.session.drain()?)
+        if !flags.silent && bytes.len() != byte_count {
+            return Err(WasapiError::Capture(CaptureError::MisalignedChunk));
+        }
+        let silence;
+        let pcm = if flags.silent {
+            silence = vec![0; byte_count];
+            silence.as_slice()
+        } else {
+            bytes
+        };
+        self.session.callback_software_chunk(generation, pcm)?;
+        let drained = self.session.drain()?;
+        self.received_buffer = true;
+        Ok(drained)
     }
 
     pub fn device_lost(&mut self) -> Result<(), WasapiError> {
@@ -267,16 +290,17 @@ mod tests {
                     silent: true,
                     ..Default::default()
                 },
+                1,
                 &[]
             ),
-            Ok(0)
+            Ok(1)
         );
         assert_eq!(
-            stream.complete_buffer(9, WasapiBufferFlags::default(), &[1, 2, 3, 4]),
+            stream.complete_buffer(9, WasapiBufferFlags::default(), 1, &[1, 2, 3, 4]),
             Ok(1)
         );
         stream.stop().unwrap();
-        assert_eq!(stream.session().take().pcm(), [1, 2, 3, 4]);
+        assert_eq!(stream.session().take().pcm(), [0, 0, 0, 0, 1, 2, 3, 4]);
 
         let mut lost = prepare(48_000).unwrap().start(10).unwrap();
         assert_eq!(
@@ -293,12 +317,87 @@ mod tests {
             discontinuity.complete_buffer(
                 11,
                 WasapiBufferFlags {
+                    silent: true,
                     data_discontinuity: true,
                     ..Default::default()
                 },
+                1,
+                &[],
+            ),
+            Ok(1)
+        );
+        assert_eq!(discontinuity.session().take().pcm(), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn timestamp_error_keeps_samples_and_combined_silence_flags_are_defined() {
+        let mut timed = prepare(48_000).unwrap().start(12).unwrap();
+        assert_eq!(
+            timed.complete_buffer(
+                12,
+                WasapiBufferFlags {
+                    timestamp_error: true,
+                    ..Default::default()
+                },
+                1,
+                &[1, 2, 3, 4],
+            ),
+            Ok(1)
+        );
+        assert!(timed.timing_uncertain());
+        timed.stop().unwrap();
+        assert_eq!(timed.session().take().pcm(), [1, 2, 3, 4]);
+
+        let mut silent_timed = prepare(48_000).unwrap().start(13).unwrap();
+        assert_eq!(
+            silent_timed.complete_buffer(
+                13,
+                WasapiBufferFlags {
+                    silent: true,
+                    timestamp_error: true,
+                    ..Default::default()
+                },
+                2,
+                &[],
+            ),
+            Ok(1)
+        );
+        assert!(silent_timed.timing_uncertain());
+        silent_timed.stop().unwrap();
+        assert_eq!(silent_timed.session().take().pcm(), [0; 8]);
+
+        let mut first_discontinuity = prepare(48_000).unwrap().start(14).unwrap();
+        assert_eq!(
+            first_discontinuity.complete_buffer(
+                14,
+                WasapiBufferFlags {
+                    silent: true,
+                    data_discontinuity: true,
+                    ..Default::default()
+                },
+                1,
+                &[],
+            ),
+            Ok(1)
+        );
+
+        let mut later_discontinuity = prepare(48_000).unwrap().start(15).unwrap();
+        later_discontinuity
+            .complete_buffer(15, WasapiBufferFlags::default(), 1, &[5, 6, 7, 8])
+            .unwrap();
+        assert_eq!(
+            later_discontinuity.complete_buffer(
+                15,
+                WasapiBufferFlags {
+                    silent: true,
+                    data_discontinuity: true,
+                    ..Default::default()
+                },
+                1,
                 &[],
             ),
             Err(WasapiError::Capture(CaptureError::AdapterDiscontinuity(-2)))
         );
+        assert_eq!(later_discontinuity.session().take().pcm(), [5, 6, 7, 8]);
     }
 }
