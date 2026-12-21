@@ -219,17 +219,57 @@ macro_rules! step {
     (@vo $vo:literal) => { $vo };
 }
 
-/// A separate check for a different rig. It never joins the PODxt/Variax run.
+/// These standalone checks are separate from the PODxt/Variax run.
 pub const SPIDER_V30_IDENTITY: StepId = StepId(9, 1);
 
-pub static SPIDER_V30_IDENTITY_STEP: Step = step!(
-    (9, 1), "Spider V30 first identity", Device, [], [G1, G2], Read,
-    does: "Asks one Spider V30 for its identity once and releases its MIDI port.",
-    you_do: "Connect one Spider V30 over USB in normal operating mode.",
-    see: "The identity result and checked MIDI release.", hear: "Nothing.",
-    evidence: "V30 identity result and MIDI release status.",
-    proof: "#627, #628, spider-v30-identity-test-card.md", failure: Stop
-);
+macro_rules! spider_identity_step {
+    ($index:literal, $model:literal) => {
+        Step {
+            id: StepId(9, $index),
+            title: concat!($model, " first identity"),
+            kind: Kind::Device,
+            needs: &[],
+            gates: &[G1, G2],
+            risk: Risk::Read,
+            does: concat!(
+                "Asks one ",
+                $model,
+                " for its identity once and releases its MIDI port."
+            ),
+            you_do: concat!(
+                "Connect one ",
+                $model,
+                " over USB in normal operating mode."
+            ),
+            see: "The identity result and checked MIDI release.",
+            hear: "Nothing.",
+            evidence: "Spider identity result and MIDI release status.",
+            proof: "#627, #628, #630, Spider V wire transactions",
+            failure_rule: FailureRule::Stop,
+            not_in_this_version: None,
+            verified_devices_only: false,
+        }
+    };
+}
+
+pub static SPIDER_V30_IDENTITY_STEP: Step = spider_identity_step!(1, "Spider V30");
+static SPIDER_V60_IDENTITY_STEP: Step = spider_identity_step!(2, "Spider V60");
+static SPIDER_V120_IDENTITY_STEP: Step = spider_identity_step!(3, "Spider V120");
+static SPIDER_V240_IDENTITY_STEP: Step = spider_identity_step!(4, "Spider V240");
+static SPIDER_V240HC_IDENTITY_STEP: Step = spider_identity_step!(5, "Spider V240HC");
+static SPIDER_V20_IDENTITY_STEP: Step = spider_identity_step!(6, "Spider V20");
+
+pub fn spider_identity_step(member: line6_devices::family::spider_v::Member) -> &'static Step {
+    use line6_devices::family::spider_v::Member;
+    match member {
+        Member::V30 => &SPIDER_V30_IDENTITY_STEP,
+        Member::V60 => &SPIDER_V60_IDENTITY_STEP,
+        Member::V120 => &SPIDER_V120_IDENTITY_STEP,
+        Member::V240 => &SPIDER_V240_IDENTITY_STEP,
+        Member::V240HC => &SPIDER_V240HC_IDENTITY_STEP,
+        Member::V20 => &SPIDER_V20_IDENTITY_STEP,
+    }
+}
 
 pub static STEPS: &[Step] = &[
     step!((0, 1), "Computer and operating system", Computer, [], [], None,

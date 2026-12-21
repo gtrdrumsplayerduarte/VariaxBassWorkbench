@@ -187,9 +187,9 @@ display or error strings stay outside the log.
 See the [integration points](reference/session-log-inventory.md#integration-points) for #384 and #386.
 
 
-### Spider V30 identity
+### Spider V identity
 
-Standalone Rig Check step 9.1 records a bounded `spider_identity` event with
-the outcome and a checked-release flag. Transport observations use
-`linux_spider_v30_raw_midi` for the ALSA route. The log omits the firmware text,
+Standalone Rig Check steps 9.1–9.6 record a bounded `spider_identity` event with
+the outcome and a checked-release flag. The [step number](rig-check/catalogue.md#standalone-spider-v-identity-checks) identifies the member. Transport observations use
+`linux_spider_v30_raw_midi` for the V30 and `linux_spider_v_raw_midi` for the other members. The log omits the firmware text,
 serial number and reply bytes. [#628](https://github.com/guirossibrum/VariaxWorkbench/issues/628)

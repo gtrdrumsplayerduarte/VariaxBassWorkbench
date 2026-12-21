@@ -565,10 +565,21 @@ authorization and implementation are tracked in #265.
 - 1.0 (2026-11-25): first catalogue.
 
 
-## Standalone Spider V30 check
+## Standalone Spider V identity checks
 
-Step 9.1 runs only through `variax-workbench rig-check spider-v30-identity` on
-Linux. It asks one attached V30 for identity once and reports its checked MIDI
-release. It uses G1 and G2 and the [Spider V30 path switch](../switch-state.md).
-See the [draft owner card](../test-cards/spider-v30-identity-test-card.md)
-for approval, startup state, and expected output.
+These Linux checks run individually. Each asks one attached amp for
+identity once and reports checked MIDI release. They use G1 and G2
+and the [per-member path switches](../switch-state.md).
+
+| Step | Model | Command after `variax-workbench rig-check` |
+| --- | --- | --- |
+| 9.1 | V30 | `spider-v30-identity` |
+| 9.2 | V60 | `spider-v60-identity` |
+| 9.3 | V120 | `spider-v120-identity` |
+| 9.4 | V240 | `spider-v240-identity` |
+| 9.5 | V240HC | `spider-v240hc-identity` |
+| 9.6 | V20 | `spider-v20-identity` |
+
+The [V30 owner card](../test-cards/spider-v30-identity-test-card.md)
+covers the inquiry and expected output. For the other models see
+[CLI coverage and hardware status](../cli-coverage.md).

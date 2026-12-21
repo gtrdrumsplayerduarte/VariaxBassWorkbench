@@ -142,6 +142,7 @@ impl RouteClass {
             | Self::LinuxUsbInterrupt
             | Self::LinuxVariaxViaPodxtRawMidi
             | Self::LinuxSpiderV30RawMidi
+            | Self::LinuxSpiderVRawMidi
             | Self::MacVariaxViaPodxtInterrupt
             | Self::WindowsWinMm => RouteCaps::UNSUPPORTED,
         }

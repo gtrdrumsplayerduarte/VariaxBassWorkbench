@@ -1,5 +1,7 @@
 //! Kernel metadata that relates a USB attachment to one ALSA raw MIDI node.
 
+use crate::family::spider_v::Member;
+
 #[cfg(any(test, not(feature = "test-support")))]
 use crate::family::podxt::transport::PODXT_LIVE_MIDI;
 #[cfg(any(test, not(feature = "test-support")))]
@@ -229,13 +231,13 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub(super) fn probe_spider() -> Result<(String, u8, AttachmentIdentity), String> {
+pub(super) fn probe_spider(_member: Member) -> Result<(String, u8, AttachmentIdentity), String> {
     Err(crate::transport::TEST_DEVICE_REFUSAL.into())
 }
 
 #[cfg(not(any(test, feature = "test-support")))]
-pub(super) fn probe_spider() -> Result<(String, u8, AttachmentIdentity), String> {
-    probe_spider_with(Path::new("/sys"), |node| {
+pub(super) fn probe_spider(member: Member) -> Result<(String, u8, AttachmentIdentity), String> {
+    probe_spider_with(Path::new("/sys"), member, |node| {
         NodeIdentity::from_metadata(&fs::symlink_metadata(node)?)
     })
 }
@@ -243,39 +245,53 @@ pub(super) fn probe_spider() -> Result<(String, u8, AttachmentIdentity), String>
 #[cfg(any(test, not(feature = "test-support")))]
 pub(super) fn probe_spider_with(
     sys: &Path,
+    member: Member,
     node_identity: impl FnOnce(&Path) -> io::Result<NodeIdentity>,
 ) -> Result<(String, u8, AttachmentIdentity), String> {
-    use crate::family::spider_v::USB_ID;
+    let model = member.name();
 
     let devices = sys.join("bus/usb/devices");
-    let usb = canonical(&unique_usb(&devices, USB_ID, "Spider V30")?)?;
+    let usb = canonical(&unique_usb(&devices, member.usb_id(), model)?)?;
     let usb_inode = Inode::read(&usb)?;
     let name = usb
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or("Spider V30 has no USB topology name")?
+        .ok_or_else(|| format!("{model} has no USB topology name"))?
         .to_owned();
     let address = read_attr(&usb, "devnum")?
         .parse::<u8>()
         .ok()
         .filter(|number| (1..=127).contains(number))
-        .ok_or("Spider V30 has no valid USB address")?;
+        .ok_or_else(|| format!("{model} has no valid USB address"))?;
     let config = read_attr(&usb, "bConfigurationValue")?
         .parse::<u8>()
-        .map_err(|_| "Spider V30 has no valid USB configuration")?;
-    let interface = canonical(&devices.join(format!("{name}:{config}.1")))?;
-    let driver = fs::read_link(interface.join("driver"))
-        .map_err(|error| format!("Spider V30 USB MIDI driver unavailable: {error}"))?;
-    if interface.parent() != Some(&usb)
-        || read_attr(&interface, "bInterfaceClass")? != "01"
-        || read_attr(&interface, "bInterfaceSubClass")? != "03"
-        || !matches!(
-            driver.file_name().and_then(|name| name.to_str()),
-            Some("snd-usb-audio" | "snd_usb_audio")
-        )
-    {
-        return Err("Spider V30 interface 1 has no standard USB MIDI driver".into());
-    }
+        .map_err(|_| format!("{model} has no valid USB configuration"))?;
+    let interface = if member == Member::V30 {
+        let interface = canonical(&devices.join(format!("{name}:{config}.1")))?;
+        if interface.parent() != Some(&usb) || !standard_midi_interface(&interface)? {
+            return Err(format!(
+                "{model} interface 1 has no standard USB MIDI driver"
+            ));
+        }
+        interface
+    } else {
+        let prefix = format!("{name}:{config}.");
+        let mut interface = None;
+        for entry in entries(&usb)? {
+            let entry = entry.map_err(|error| format!("{model} USB interface: {error}"))?;
+            if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+                continue;
+            }
+            let candidate = canonical(&entry.path())?;
+            if candidate.parent() == Some(&usb)
+                && standard_midi_interface(&candidate)?
+                && interface.replace(candidate).is_some()
+            {
+                return Err(format!("{model} exposes several USB MIDI interfaces"));
+            }
+        }
+        interface.ok_or_else(|| format!("{model} has no standard USB MIDI interface"))?
+    };
 
     // ALSA can place its card below the audio-control interface. Match the
     // raw MIDI node to the physical USB device, independently of that layout.
@@ -300,23 +316,24 @@ pub(super) fn probe_spider_with(
         }
         let card = canonical(&sound.join(format!("card{card_index}")))?;
         if midi.parent() != Some(&card) {
-            return Err("Spider V30 ALSA MIDI node changed during discovery".into());
+            return Err(format!("{model} ALSA MIDI node changed during discovery"));
         }
         let device = PathBuf::from(format!("/dev/snd/midiC{card_index}D{device_index}"));
         if selected.replace((device, midi, card)).is_some() {
-            return Err("Spider V30 exposes several ALSA MIDI ports".into());
+            return Err(format!("{model} exposes several ALSA MIDI ports"));
         }
     }
-    let (device, midi, card) = selected.ok_or("Spider V30 exposes no ALSA MIDI port")?;
+    let (device, midi, card) =
+        selected.ok_or_else(|| format!("{model} exposes no ALSA MIDI port"))?;
     let dev = read_attr(&midi, "dev")?;
     let expected = dev
         .split_once(':')
         .and_then(|(major, minor)| Some(libc::makedev(major.parse().ok()?, minor.parse().ok()?)))
-        .ok_or("Spider V30 ALSA MIDI port has an invalid device number")?;
+        .ok_or_else(|| format!("{model} ALSA MIDI port has an invalid device number"))?;
     let node =
-        node_identity(&device).map_err(|error| format!("Spider V30 ALSA MIDI port: {error}"))?;
+        node_identity(&device).map_err(|error| format!("{model} ALSA MIDI port: {error}"))?;
     if node.rdev != expected {
-        return Err("Spider V30 ALSA MIDI device number changed".into());
+        return Err(format!("{model} ALSA MIDI device number changed"));
     }
     let identity = AttachmentIdentity {
         device,
@@ -327,7 +344,22 @@ pub(super) fn probe_spider_with(
         midi: Inode::read(&midi)?,
     };
     if Inode::read(&usb)? != identity.usb {
-        return Err("Spider V30 USB attachment changed during discovery".into());
+        return Err(format!("{model} USB attachment changed during discovery"));
     }
     Ok((name, address, identity))
+}
+
+#[cfg(any(test, not(feature = "test-support")))]
+fn standard_midi_interface(interface: &Path) -> Result<bool, String> {
+    if read_attr(interface, "bInterfaceClass")? != "01"
+        || read_attr(interface, "bInterfaceSubClass")? != "03"
+    {
+        return Ok(false);
+    }
+    let driver = fs::read_link(interface.join("driver"))
+        .map_err(|error| format!("USB MIDI driver unavailable: {error}"))?;
+    Ok(matches!(
+        driver.file_name().and_then(|name| name.to_str()),
+        Some("snd-usb-audio" | "snd_usb_audio")
+    ))
 }

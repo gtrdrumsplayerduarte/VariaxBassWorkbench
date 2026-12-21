@@ -174,6 +174,11 @@ command_specs! { WorkbenchCommand {
     LogDefaultLevel => ["diagnostics", "log-default-level"], "", "Print this build's default session log level", Diagnostics;
     RigCheckPractice => ["rig-check", "practice"], "NEW_REPORT.txt", "Run the interactive simulation and save its report", RigCheck;
     RigCheckSpiderV30Identity => ["rig-check", "spider-v30-identity"], "", "Run only the Spider V30 identity check on Linux", RigCheck;
+    RigCheckSpiderV60Identity => ["rig-check", "spider-v60-identity"], "", "Run the Spider V60 identity check on Linux (untested on hardware)", RigCheck;
+    RigCheckSpiderV120Identity => ["rig-check", "spider-v120-identity"], "", "Run the Spider V120 identity check on Linux (untested on hardware)", RigCheck;
+    RigCheckSpiderV240Identity => ["rig-check", "spider-v240-identity"], "", "Run the Spider V240 identity check on Linux (untested on hardware)", RigCheck;
+    RigCheckSpiderV240HCIdentity => ["rig-check", "spider-v240hc-identity"], "", "Run the Spider V240HC identity check on Linux (untested on hardware)", RigCheck;
+    RigCheckSpiderV20Identity => ["rig-check", "spider-v20-identity"], "", "Run the Spider V20 identity check on Linux (untested on hardware)", RigCheck;
     RigCheckRun => ["rig-check", "run"], "", "Start an interactive Real Rig Check", RigCheck;
     RigCheckContinue => ["rig-check", "continue"], "REPORT", "Validate and continue an interactive Real Rig Check", RigCheck;
     RigCheckReportShow => ["rig-check", "report-show"], "REPORT", "Read a saved Practice or Real report", RigCheck;

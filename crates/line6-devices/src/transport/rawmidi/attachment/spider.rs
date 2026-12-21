@@ -1,40 +1,50 @@
-//! The Spider V30 identity route uses the verified ALSA read/write descriptor.
+//! The Spider V identity route uses the verified ALSA read/write descriptor.
 
 use super::{
     NodeIdentity, RawMidiAttachment, RawMidiLink, inventory, native, open_port, open_verified_port,
 };
-use crate::family::spider_v::{BufferedReply, IDENTITY_PATH, IdentityLink, ReadError, USB_ID};
+use crate::family::spider_v::{BufferedReply, IDENTITY_PATH, IdentityLink, Member, ReadError};
 use crate::midi::{Assembler, Event};
 use crate::session::{Link, Path, RouteClass, Stage, observe_boundary};
 use std::collections::VecDeque;
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
-const ROUTE: RouteClass = RouteClass::LinuxSpiderV30RawMidi;
+fn route(member: Member) -> RouteClass {
+    match member {
+        Member::V30 => RouteClass::LinuxSpiderV30RawMidi,
+        _ => RouteClass::LinuxSpiderVRawMidi,
+    }
+}
 
-pub fn open_spider_v30(cancelled: impl Fn() -> bool) -> Result<impl IdentityLink, String> {
-    observe_boundary(ROUTE, Stage::Open, || {
+pub fn open_spider(
+    member: Member,
+    cancelled: impl Fn() -> bool,
+) -> Result<impl IdentityLink, String> {
+    let route = route(member);
+    let model = member.name();
+    observe_boundary(route, Stage::Open, || {
         if cancelled() {
-            return Err("Spider V30 identity stopped before opening MIDI.".into());
+            return Err(format!("{model} identity stopped before opening MIDI."));
         }
-        let (usb_path, address, identity) = inventory::probe_spider()?;
+        let (usb_path, address, identity) = inventory::probe_spider(member)?;
         let selected = RawMidiAttachment {
             usb_path,
             address,
             identity,
-            route: ROUTE,
+            route,
         };
         let port = open_verified_port(
             &selected,
             &cancelled,
             || {
-                let (path, now, identity) = inventory::probe_spider()?;
+                let (path, now, identity) = inventory::probe_spider(member)?;
                 if path != selected.usb_path || now != selected.address {
-                    return Err("selected Spider V30 attachment changed".into());
+                    return Err(format!("selected {model} attachment changed"));
                 }
                 Ok(identity)
             },
-            |node| open_port(node, libc::O_NOFOLLOW).map_err(describe_open),
+            |node| open_port(node, libc::O_NOFOLLOW).map_err(|error| describe_open(member, error)),
             |port| NodeIdentity::from_metadata(&port.metadata()?),
             native::close_once,
         )
@@ -46,28 +56,29 @@ pub fn open_spider_v30(cancelled: impl Fn() -> bool) -> Result<impl IdentityLink
             device: selected.identity.device,
         };
         if let Err(error) = native::configure_spider(&link.port) {
-            let release = observe_boundary(ROUTE, Stage::Release, || super::finish_link(link));
+            let release = observe_boundary(route, Stage::Release, || super::finish_link(link));
             return Err(match release {
-                Ok(()) => format!(
-                    "Spider V30 MIDI timestamp configuration failed: {error}. MIDI released."
-                ),
+                Ok(()) => {
+                    format!("{model} MIDI timestamp configuration failed: {error}. MIDI released.")
+                }
                 Err(close) => {
-                    format!("Spider V30 MIDI timestamp configuration failed: {error}. {close}")
+                    format!("{model} MIDI timestamp configuration failed: {error}. {close}")
                 }
             });
         }
-        Ok(SpiderLink::new(link))
+        Ok(SpiderLink::new(member, link))
     })
 }
 
-fn describe_open(error: io::Error) -> io::Error {
+fn describe_open(member: Member, error: io::Error) -> io::Error {
     match error.raw_os_error() {
         Some(libc::EBUSY | libc::EAGAIN) => {
-            io::Error::new(error.kind(), "Spider V30 MIDI port is busy")
+            io::Error::new(error.kind(), format!("{} MIDI port is busy", member.name()))
         }
-        Some(libc::EACCES | libc::EPERM) => {
-            io::Error::new(error.kind(), "Spider V30 MIDI port is inaccessible")
-        }
+        Some(libc::EACCES | libc::EPERM) => io::Error::new(
+            error.kind(),
+            format!("{} MIDI port is inaccessible", member.name()),
+        ),
         _ => error,
     }
 }
@@ -93,6 +104,7 @@ impl TimestampPort for RawMidiLink {
 }
 
 struct SpiderLink<P> {
+    member: Member,
     port: Option<P>,
     sent: Option<Duration>,
     assembler: Assembler,
@@ -100,8 +112,9 @@ struct SpiderLink<P> {
 }
 
 impl<P> SpiderLink<P> {
-    fn new(port: P) -> Self {
+    fn new(member: Member, port: P) -> Self {
         Self {
+            member,
             port: Some(port),
             sent: None,
             assembler: Assembler::default(),
@@ -116,19 +129,23 @@ impl<P: TimestampPort> Link for SpiderLink<P> {
     }
 
     fn route_class(&self) -> RouteClass {
-        ROUTE
+        route(self.member)
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let port = self.port.as_mut().ok_or("Spider V30 MIDI port is closed")?;
+        let model = self.member.name();
+        let port = self
+            .port
+            .as_mut()
+            .ok_or_else(|| format!("{model} MIDI port is closed"))?;
         // A nonblocking read starts ALSA's input stream before the inquiry.
         // Anything returned by this arming read necessarily predates it.
         let mut stale = [0; 512];
         match port.read_records(&mut stale) {
-            Ok(0) => return Err("Spider V30 MIDI port disconnected before inquiry".into()),
+            Ok(0) => return Err(format!("{model} MIDI port disconnected before inquiry")),
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
-            Err(error) => return Err(format!("Cannot start Spider V30 MIDI input: {error}")),
+            Err(error) => return Err(format!("Cannot start {model} MIDI input: {error}")),
         }
         port.write(bytes)?;
         // Use the end of the write as a conservative cutoff. A response
@@ -141,7 +158,10 @@ impl<P: TimestampPort> Link for SpiderLink<P> {
     }
 
     fn read(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
-        Err("Spider V30 identity requires timestamped buffered reads".into())
+        Err(format!(
+            "{} identity requires timestamped buffered reads",
+            self.member.name()
+        ))
     }
 
     fn elapsed(&self) -> Duration {
@@ -157,7 +177,7 @@ impl<P: TimestampPort> Link for SpiderLink<P> {
 
 impl<P: TimestampPort> IdentityLink for SpiderLink<P> {
     fn usb_id(&self) -> (u16, u16) {
-        USB_ID
+        self.member.usb_id()
     }
 
     fn read_buffered(&mut self, output: &mut [u8]) -> Result<BufferedReply, ReadError> {
@@ -214,7 +234,7 @@ impl<P: TimestampPort> IdentityLink for SpiderLink<P> {
         self.sent = None;
         self.port
             .take()
-            .ok_or("Spider V30 MIDI port was already released")?
+            .ok_or_else(|| format!("{} MIDI port was already released", self.member.name()))?
             .close()
     }
 }

@@ -68,9 +68,21 @@ prerequisites, and typed session logging. Destructive commands must require
 explicit confirmation flags. Use fake transports in tests and leave real runs
 to the owner.
 
-`rig-check spider-v30-identity` opens the standalone Spider V30 identity
-step on Linux. It uses the shared identity gate and the [switch inventory](switch-state.md).
-The [identity-only owner card](test-cards/spider-v30-identity-test-card.md) has approval for the owner’s first run. [#542](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7929597178)
+Spider V identity checks on Linux use standalone Rig Check steps and the
+[per-member switch inventory](switch-state.md). Each asks the selected
+member for identity once and checks MIDI release.
+
+| Model | CLI command | Hardware evidence |
+| --- | --- | --- |
+| V30 | `rig-check spider-v30-identity` | [Owner pass, build 1152](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7930126398) |
+| V60 | `rig-check spider-v60-identity` | Untested on hardware |
+| V120 | `rig-check spider-v120-identity` | Untested on hardware |
+| V240 | `rig-check spider-v240-identity` | Untested on hardware |
+| V240HC | `rig-check spider-v240hc-identity` | Untested on hardware |
+| V20 | `rig-check spider-v20-identity` | Untested on hardware |
+
+Users can [report results or open a new issue for a failure](../CONTRIBUTING.md)
+with a redacted session trace and the model and build. See [#630](https://github.com/guirossibrum/VariaxWorkbench/issues/630).
 
 The Workbench HD branch of the shared Open File action uses the same parser
 as `preset inspect FILE`. It prints the format and names from WB2P presets,

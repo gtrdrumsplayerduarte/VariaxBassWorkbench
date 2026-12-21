@@ -15,6 +15,7 @@ pub enum RouteClass {
     LinuxVariaxViaPodxtUsb,
     LinuxPodxtRawMidi,
     LinuxSpiderV30RawMidi,
+    LinuxSpiderVRawMidi,
     LinuxVariaxViaPodxtRawMidi,
     MacUsbInterrupt,
     MacVariaxViaPodxtUsb,
@@ -197,7 +198,10 @@ impl RequestKind {
             }
             (Operation::WorkbenchHdIdentity, _) => Self::Identity,
             (
-                Operation::VariaxIdentity | Operation::PodxtIdentity | Operation::SpiderV30Identity,
+                Operation::VariaxIdentity
+                | Operation::PodxtIdentity
+                | Operation::SpiderV30Identity
+                | Operation::SpiderVIdentity,
                 _,
             ) => Self::Identity,
             (Operation::VariaxBankNameRead, _) => Self::VariaxBankName,

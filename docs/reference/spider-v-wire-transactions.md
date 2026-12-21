@@ -70,19 +70,31 @@ in the static trace stays out of the identity draft.
 
 ## Subtype
 
-This checkout read six product stores in each identity switch. Index
-0 stores `0x220000`, and each following index stores the next product
-through index 5. A subtype above 5 skips the store and still reaches
-the mode probe. That index-to-product reading is not independently
-verified. The tables to re-check are Windows `0x100569d4` and macOS
-`0x1000fdd68`.
+The pinned Remote 2.01 images independently agree for all six reply
+subtypes. The Windows identity routine reads reply byte 5 at
+`0x100561aa` and indexes the absolute jump table at `0x100569d4`.
+The macOS routine reads byte 5 at `0x1000fd22e` and uses signed offsets
+from the table at `0x1000fdd68`. The table below gives the product
+store addresses for each index. Image hashes are in the
+[inventory](../research/spider-v30-inventory.md#discovery-checkpoint).
+PID and model names come from `l6SpiderV.inf` in the pinned
+2.00.0.0 driver installer (inventory input 3). The inventory also
+records the Central product-name mapping used to join both tables.
 
-PID pairing stays the inventory. V30 is `0e41:5068` with product
-`0x220000`. V60 is the next PID with product `0x220001`. Indexes 2–5
-stay among the other family members until this reading is verified.
-The draft accepts only subtype 0 together with the V30 PID and
-product. Built-in wireless stays outside the V30 profile on the
-updater predicate already recorded in the static trace.
+| Reply subtype | Model | USB ID | Product | Windows store | macOS store |
+| --- | --- | --- | --- | --- | --- |
+| 0 | V30 | `0e41:5068` | `0x220000` | `0x100561c9` | `0x1000fd251` |
+| 1 | V60 | `0e41:5069` | `0x220001` | `0x100562ee` | `0x1000fd6dd` |
+| 2 | V120 | `0e41:506a` | `0x220002` | `0x10056413` | `0x1000fd497` |
+| 3 | V240 | `0e41:506b` | `0x220003` | `0x10056538` | `0x1000fd5ba` |
+| 4 | V240HC | `0e41:506c` | `0x220004` | `0x1005665d` | `0x1000fd374` |
+| 5 | V20 | `0e41:506f` | `0x220005` | `0x10056782` | `0x1000fd800` |
+
+Both dispatchers skip the store for indexes above 5. The tables
+contain no distinct MkII mapping. That leaves MkII identification
+unverified, including whether any revision shares a row above.
+The V30 is the only member with an observed identity exchange
+on hardware. [V30 owner result](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7930126398)
 
 ## Routes
 

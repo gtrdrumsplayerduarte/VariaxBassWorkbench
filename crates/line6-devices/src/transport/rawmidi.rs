@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 mod attachment;
 pub use attachment::{
     RawMidiAttachment, RawMidiCloseError, RawMidiOpenError, RawMidiOpenFailure, ScopedRawMidiInput,
-    ScopedRawMidiLink, open_spider_v30,
+    ScopedRawMidiLink, open_spider,
 };
 
 // Compatibility export for callers of the original raw MIDI adapter API (#214).
