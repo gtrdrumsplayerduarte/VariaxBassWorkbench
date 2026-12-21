@@ -148,6 +148,7 @@ impl WasapiCapture {
         if self.ended {
             return Err(WasapiError::Capture(CaptureError::Stopped));
         }
+        self.session.check_callback_admission(generation)?;
         self.timing_uncertain |= flags.timestamp_error;
         if flags.data_discontinuity && self.received_buffer {
             let error = self
@@ -399,5 +400,66 @@ mod tests {
             Err(WasapiError::Capture(CaptureError::AdapterDiscontinuity(-2)))
         );
         assert_eq!(later_discontinuity.session().take().pcm(), [5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn stale_flagged_and_zero_frame_callbacks_do_not_change_live_adapter_state() {
+        let mut stream = prepare(48_000).unwrap().start(21).unwrap();
+        assert_eq!(
+            stream.complete_buffer(
+                20,
+                WasapiBufferFlags {
+                    data_discontinuity: true,
+                    timestamp_error: true,
+                    ..Default::default()
+                },
+                0,
+                &[],
+            ),
+            Err(WasapiError::Capture(CaptureError::StaleGeneration))
+        );
+        assert!(!stream.ended);
+        assert!(!stream.received_buffer);
+        assert!(!stream.timing_uncertain());
+        assert_eq!(
+            stream.complete_buffer(
+                21,
+                WasapiBufferFlags {
+                    silent: true,
+                    data_discontinuity: true,
+                    ..Default::default()
+                },
+                1,
+                &[],
+            ),
+            Ok(1)
+        );
+
+        let mut after_audio = prepare(48_000).unwrap().start(22).unwrap();
+        after_audio
+            .complete_buffer(22, WasapiBufferFlags::default(), 1, &[1, 2, 3, 4])
+            .unwrap();
+        assert_eq!(
+            after_audio.complete_buffer(
+                99,
+                WasapiBufferFlags {
+                    data_discontinuity: true,
+                    timestamp_error: true,
+                    ..Default::default()
+                },
+                1,
+                &[5, 6, 7, 8],
+            ),
+            Err(WasapiError::Capture(CaptureError::StaleGeneration))
+        );
+        assert!(!after_audio.ended);
+        assert!(after_audio.received_buffer);
+        assert!(!after_audio.timing_uncertain());
+        assert_eq!(
+            after_audio.complete_buffer(22, WasapiBufferFlags::default(), 1, &[5, 6, 7, 8]),
+            Ok(1)
+        );
+        after_audio.stop().unwrap();
+        assert_eq!(after_audio.session().take().pcm(), [1, 2, 3, 4, 5, 6, 7, 8]);
     }
 }
