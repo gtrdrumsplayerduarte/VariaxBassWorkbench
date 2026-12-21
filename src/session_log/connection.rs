@@ -14,6 +14,7 @@ pub enum ConnectionRoute {
     LinuxUsbInterrupt,
     LinuxVariaxViaPodxtUsb,
     LinuxPodxtRawMidi,
+    LinuxSpiderV30RawMidi,
     LinuxVariaxViaPodxtRawMidi,
     MacUsbInterrupt,
     MacVariaxViaPodxtUsb,

@@ -173,6 +173,7 @@ command_specs! { WorkbenchCommand {
     ExportSessionLog => ["diagnostics", "export-log"], "(--log FILE --output FILE | [--log FILE] --cancel)", "Copy a selected session log to a new file or cancel the destination", Diagnostics;
     LogDefaultLevel => ["diagnostics", "log-default-level"], "", "Print this build's default session log level", Diagnostics;
     RigCheckPractice => ["rig-check", "practice"], "NEW_REPORT.txt", "Run the interactive simulation and save its report", RigCheck;
+    RigCheckSpiderV30Identity => ["rig-check", "spider-v30-identity"], "", "Run only the Spider V30 identity check on Linux", RigCheck;
     RigCheckRun => ["rig-check", "run"], "", "Start an interactive Real Rig Check", RigCheck;
     RigCheckContinue => ["rig-check", "continue"], "REPORT", "Validate and continue an interactive Real Rig Check", RigCheck;
     RigCheckReportShow => ["rig-check", "report-show"], "REPORT", "Read a saved Practice or Real report", RigCheck;

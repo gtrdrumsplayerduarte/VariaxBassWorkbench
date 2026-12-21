@@ -219,6 +219,18 @@ macro_rules! step {
     (@vo $vo:literal) => { $vo };
 }
 
+/// A separate check for a different rig. It never joins the PODxt/Variax run.
+pub const SPIDER_V30_IDENTITY: StepId = StepId(9, 1);
+
+pub static SPIDER_V30_IDENTITY_STEP: Step = step!(
+    (9, 1), "Spider V30 first identity", Device, [], [G1, G2], Read,
+    does: "Asks one Spider V30 for its identity once and releases its MIDI port.",
+    you_do: "Connect one Spider V30 over USB in normal operating mode.",
+    see: "The identity result and checked MIDI release.", hear: "Nothing.",
+    evidence: "V30 identity result and MIDI release status.",
+    proof: "#627, #628, spider-v30-identity-test-card.md", failure: Stop
+);
+
 pub static STEPS: &[Step] = &[
     step!((0, 1), "Computer and operating system", Computer, [], [], None,
         does: "Reads the operating system name and version, kernel, processor model and features (for example FMA), and how this copy of Rig Check was built (target, compiler, maths profile).",

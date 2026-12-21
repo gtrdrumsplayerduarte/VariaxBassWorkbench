@@ -125,3 +125,28 @@ pub(super) fn copy(path: &Path, out: Option<&Path>) -> Result<(), CommandError> 
 fn print_report(text: &str) -> Result<(), CommandError> {
     output!("{text}")
 }
+
+pub(super) fn spider_v30_identity() -> Result<(), CommandError> {
+    use rig_check::record::Outcome;
+
+    let _session =
+        variax_workbench::session_log::start(variax_workbench::output_paths::rig_check_log());
+    let mut terminal = Terminal::from_real_stdin(io::stdout());
+    let record = rig_check::spider_identity::run(&mut terminal);
+    if let Some(error) = terminal.take_output_error() {
+        return Err(CommandError::stdout(error));
+    }
+    for line in record.result {
+        outputln!("{line}")?;
+    }
+    match record.outcome {
+        Outcome::Passed => Ok(()),
+        Outcome::Stopped(reason) => Err(CommandError::cancelled(reason)),
+        Outcome::SkippedByPerson => Err(CommandError::cancelled("Spider V30 identity skipped.")),
+        Outcome::NotAuthorized(reason) => Err(CommandError::refused(reason)),
+        outcome => Err(CommandError::new(
+            Status::Incomplete,
+            outcome.reason().unwrap_or(outcome.label()),
+        )),
+    }
+}

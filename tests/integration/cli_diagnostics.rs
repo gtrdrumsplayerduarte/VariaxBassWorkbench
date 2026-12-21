@@ -336,3 +336,17 @@ fn cancel_has_no_filesystem_effect_and_missing_decisions_are_refused() {
     }
     assert!(data.path().read_dir().unwrap().next().is_none());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn spider_v30_identity_is_in_help_and_refuses_the_closed_path() {
+    let data = tempfile::tempdir().unwrap();
+    assert!(
+        success(cli(data.path()).args(["rig-check", "--help"]))
+            .contains("rig-check spider-v30-identity")
+    );
+    failure(
+        cli(data.path()).args(["rig-check", "spider-v30-identity"]),
+        "Spider V30 identity is unavailable in this build.",
+    );
+}

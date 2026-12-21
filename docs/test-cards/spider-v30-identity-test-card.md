@@ -18,11 +18,24 @@ Windows and CoreMIDI on macOS. For a logical MIDI port, verify
 its attachment mapping before sending. Stop if the attachment or
 port pair cannot be bound uniquely, is busy, or disconnects.
 
-An approved tool must enforce the single inquiry, bounded receive
-windows, and checked release described below. Workbench does not
-yet provide this V30 identity operation. Begin with the amp in its
-normal operating mode. Record the host OS, tool build, selected
-attachment and how the port mapping was confirmed.
+On Linux, the dedicated check is:
+
+```sh
+variax-workbench rig-check spider-v30-identity
+```
+
+After separate owner approval, choose **Run** on the Spider V30 card.
+A pass prints `Spider V30 normal mode (USB 0e41:5068, product 0x220000).`
+and `MIDI input and output released.` Any refusal, timeout, updater
+mode or release failure exits without a pass. If the build says
+`Spider V30 identity is unavailable in this build.`, stop there.
+The build's availability is recorded on the [switch page](../switch-state.md).
+
+The Linux route expects one ALSA MIDI port under the selected USB
+attachment and a kernel that supports monotonic raw MIDI timestamps.
+The mapping and exchange on the owner's host still need measurement.
+Record the host OS and Workbench build. Keep session output private
+until reviewed for identifying details.
 
 ## Draft predicate
 

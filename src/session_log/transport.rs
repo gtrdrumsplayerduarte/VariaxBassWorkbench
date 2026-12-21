@@ -21,6 +21,7 @@ impl From<RouteClass> for ConnectionRoute {
             RouteClass::LinuxUsbInterrupt => Self::LinuxUsbInterrupt,
             RouteClass::LinuxVariaxViaPodxtUsb => Self::LinuxVariaxViaPodxtUsb,
             RouteClass::LinuxPodxtRawMidi => Self::LinuxPodxtRawMidi,
+            RouteClass::LinuxSpiderV30RawMidi => Self::LinuxSpiderV30RawMidi,
             RouteClass::LinuxVariaxViaPodxtRawMidi => Self::LinuxVariaxViaPodxtRawMidi,
             RouteClass::MacUsbInterrupt => Self::MacUsbInterrupt,
             RouteClass::MacVariaxViaPodxtUsb => Self::MacVariaxViaPodxtUsb,

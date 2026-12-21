@@ -185,3 +185,11 @@ Names, paths, serials, hardware addresses, raw packets, and free-form
 display or error strings stay outside the log.
 
 See the [integration points](reference/session-log-inventory.md#integration-points) for #384 and #386.
+
+
+### Spider V30 identity
+
+Standalone Rig Check step 9.1 records a bounded `spider_identity` event with
+the outcome and a checked-release flag. Transport observations use
+`linux_spider_v30_raw_midi` for the ALSA route. The log omits the firmware text,
+serial number and reply bytes. [#628](https://github.com/guirossibrum/VariaxWorkbench/issues/628)

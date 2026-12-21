@@ -11,10 +11,10 @@ use std::os::unix::{fs::symlink, net::UnixStream};
 use std::path::Path as FsPath;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(pub(super) PathBuf);
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
             "line6-rawmidi-{}-{}",
@@ -63,6 +63,7 @@ fn node() -> NodeIdentity {
 
 fn selection() -> RawMidiAttachment {
     RawMidiAttachment {
+        route: RouteClass::LinuxPodxtRawMidi,
         usb_path: "8-2.1".into(),
         address: 11,
         identity: identity(),
