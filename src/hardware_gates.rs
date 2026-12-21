@@ -40,6 +40,43 @@ pub const G1_OS_DISCOVERY_LOCKED: bool = false;
 /// `docs/hardware-gates/g2.md`. No later gate opens until this one has worked.
 /// #114 stays open. The user runs the check. Agents do not.
 pub const G2_IDENTITY_REQUEST_LOCKED: bool = false;
+// Switch path: Spider V30 first identity
+/// Awaiting a native adapter and separate owner approval for the draft identity card (#627).
+pub const SPIDER_V30_IDENTITY_APPROVED: bool = false;
+
+/// G2 admission for the Spider V30 identity-only path. Check it before
+/// invoking the attachment's open function.
+pub fn run_spider_v30_identity<L: line6_devices::family::spider_v::IdentityLink>(
+    open: impl FnOnce() -> Result<L, String>,
+    log: &mut dyn line6_devices::session::Log,
+    stop_requested: impl Fn() -> bool,
+) -> Result<line6_devices::family::spider_v::IdentityReport, String> {
+    use line6_devices::family::spider_v;
+
+    if !SPIDER_V30_IDENTITY_APPROVED {
+        return Err("Spider V30 identity is unavailable in this build.".into());
+    }
+    run_if_unlocked(Gate::IdentityRequest, || {
+        let link = open()?;
+        Ok(spider_v::identify(
+            link,
+            &SpiderV30IdentityPolicy,
+            log,
+            stop_requested,
+        ))
+    })
+}
+
+struct SpiderV30IdentityPolicy;
+
+impl line6_devices::gate::GatePolicy for SpiderV30IdentityPolicy {
+    fn allows(&self, operation: line6_devices::gate::Operation) -> bool {
+        SPIDER_V30_IDENTITY_APPROVED
+            && !is_locked(Gate::IdentityRequest)
+            && operation == line6_devices::gate::Operation::SpiderV30Identity
+    }
+}
+
 // Switch path: G3 editor fetch and change check
 /// The editor fetch and change check. Released 2026-11-23.
 pub const G3_CURRENT_SETTINGS_READ_LOCKED: bool = false;

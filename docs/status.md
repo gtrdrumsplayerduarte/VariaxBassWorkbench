@@ -433,6 +433,7 @@ Other:
   and the final guard reads and releases without restoring a sound. Offline
   fake tests cover these restrictions; audio steps 8.2–8.5 stay unavailable
   ([#267](https://github.com/guirossibrum/VariaxWorkbench/issues/267)).
+- Spider V30 first identity is offline only. Fake-link and fake-clock tests exercise the two reply windows, refusals and checked release. See [switch state](switch-state.md) and [#627](https://github.com/guirossibrum/VariaxWorkbench/issues/627).
 - HD500X has file and static evidence. The owner measured Spider V30 USB MIDI on interface 1, bulk OUT `0x02` and IN `0x82`. The identity exchange remains untested. See the [V30 inventory](research/spider-v30-inventory.md#usb-configuration-measured-on-the-v30).
 - Recording: synthetic audio and WAV files only. A sealed offline source plan
   and prepare boundary exercises bounded file and fake PCM through the shared

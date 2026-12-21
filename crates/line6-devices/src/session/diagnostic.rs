@@ -195,7 +195,10 @@ impl RequestKind {
                 Self::WorkbenchHdModelQuery
             }
             (Operation::WorkbenchHdIdentity, _) => Self::Identity,
-            (Operation::VariaxIdentity | Operation::PodxtIdentity, _) => Self::Identity,
+            (
+                Operation::VariaxIdentity | Operation::PodxtIdentity | Operation::SpiderV30Identity,
+                _,
+            ) => Self::Identity,
             (Operation::VariaxBankNameRead, _) => Self::VariaxBankName,
             (Operation::VariaxSlotRead, [0xf0, 0, 1, 0x0c, 7, 0, 0x44, ..]) => Self::VariaxSlotRead,
             (Operation::PodxtRead, _) => Self::PodxtTone,

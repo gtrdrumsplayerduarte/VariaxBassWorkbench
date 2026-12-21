@@ -68,6 +68,9 @@ prerequisites, and typed session logging. Destructive commands must require
 explicit confirmation flags. Use fake transports in tests and leave real runs
 to the owner.
 
+Spider V30 first identity is an offline protocol path. Its CLI command
+and Rig Check step await the native adapter. [#627](https://github.com/guirossibrum/VariaxWorkbench/issues/627)
+
 The Workbench HD branch of the shared Open File action uses the same parser
 as `preset inspect FILE`. It prints the format and names from WB2P presets,
 WB2K banks and WB2B bundles, with one-based bank and slot positions

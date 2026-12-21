@@ -4,6 +4,7 @@
 
 pub mod pod_x3;
 pub mod podxt;
+pub mod spider_v;
 pub mod variax;
 pub mod workbench_hd;
 

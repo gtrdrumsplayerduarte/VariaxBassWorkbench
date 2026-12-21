@@ -23,6 +23,8 @@ pub enum Operation {
     VariaxLibraryBridge,
     /// Universal identity request to a PODxt-family device.
     PodxtIdentity,
+    /// Spider V30 first MIDI identity inquiry (G2).
+    SpiderV30Identity,
     /// PODxt-family current tone (edit buffer) dump request.
     PodxtRead,
     /// PODxt-family stored tone/setup dump request by memory location
