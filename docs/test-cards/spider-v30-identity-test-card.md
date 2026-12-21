@@ -5,32 +5,31 @@ The predicate and the open route are in
 [Spider V wire transactions](../reference/spider-v-wire-transactions.md).
 
 This card is not an owner procedure. The reply compares below are
-static in Spider V Remote 2.01. The send path is a virtual slot on a
-port object whose class and endpoint are still open, so the card
-stays closed. Workbench has no Spider V identity command in this
-change. An agent does not open the amp. A later revision can offer a
-run only after the route evidence in the wire page is recorded and
-the owner accepts that run separately. This commit does not accept it.
+static in Spider V Remote 2.01. The Windows port class is
+`L6SystemMidiMsgPort` on the WinMM path in the wire transport
+section. The USB interface and endpoint are still open, so the card
+stays a draft and authorizes nothing. Workbench has no Spider V
+identity command in this change. An agent does not open the amp.
+This commit does not accept a run.
 
 ## What still blocks a run
 
-The identity port is the port field and the send and read slots in
-the wire page. Those slots are not the Parker multiplexor. The driver
-INF registers audio and MIDI for PID `0e41:5068` and names no
-endpoint address. WinMM, Interposer, and libusb remain separate
-Windows candidates. CoreMIDI and libusb remain separate macOS
-candidates. Linux has no traced route.
+The Windows identity port class and its WinMM send and read are in
+the wire transport section. Those slots are not the Parker
+multiplexor. The driver INF registers audio and MIDI for PID
+`0e41:5068` and names no endpoint address. The open takes a WinMM
+device index. Neither the open nor the send carries an interface
+number or an endpoint address.
+CoreMIDI and libusb remain separate macOS candidates. Linux has no
+traced route.
 
 Evidence required before this draft becomes a procedure:
 
-- The class stored in that port object, and the send and read
-  functions followed to a MIDI long-message call, an interposer
-  control call, or a libusb transfer.
-- The interface number and endpoint address those functions use.
+- The interface number and endpoint address for that WinMM index.
 - One capture that shows which endpoint carried the six-byte inquiry.
 
-Until that evidence is in the wire page, the endpoint is absent or
-ambiguous and the draft stops before any send.
+Until that evidence is in the wire page, the endpoint is absent and
+the draft stops before any send.
 
 ## Draft predicate
 

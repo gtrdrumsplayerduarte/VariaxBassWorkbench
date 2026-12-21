@@ -86,12 +86,10 @@ updater predicate already recorded in the static trace.
 
 ## Routes
 
-Windows identity uses the WinMM path in the next section. The driver
-INF registers audio and MIDI categories and does not name an endpoint
-address. Linux has no host image in the pinned set. After identity,
-Windows still builds the Parker port recorded in the static trace.
-Editor, librarian, and echo remain diagnostic names. Their port
-numbers are open.
+Windows identity uses the WinMM path below. The driver INF names no
+endpoint address. Linux has no host image in the pinned set. After
+identity, Windows still builds the Parker port in the static trace.
+Editor, librarian, and echo port numbers stay open.
 
 ## Windows identity transport
 
@@ -111,12 +109,13 @@ The scan calls `midiInGetNumDevs` and `midiInGetDevCapsW`. A nonzero
 result from `0x100687c0` selects the device. The input match stores
 an `L6MIDIInPortMME` (vtable `0x10174d70`) at port `+0x64`. The
 output match stores an `L6MIDIOutPortMME` (vtable `0x10174dc8`) at
-port `+0xa0`. Connect method `0x10059fa0` (vtable `+0x4`) calls
-`0x1005a5e0` (vtable `+0x58`) at `0x1005a089`. That opens the
-in-port, starts input, and opens the out-port. On success,
-`0x1005a13f` sets the byte at port `+0x14` that send requires. The
-install does not call this connect method. This pass does not name
-the device method that does.
+port `+0xa0`. Port connect is vtable `+0x4` (`0x10059fa0`). It calls
+`0x1005a5e0` at `0x1005a089` and sets port `+0x14` at `0x1005a13f`
+on success. The install does not call it. `L6ParkerDevice` slot
+`+0x20` (`0x10054f70`) calls it at `0x10054fd4` on device `+0xa8`.
+Product routine `0x10055150` calls that slot at `0x10055ad0` and,
+only when it returns 0, calls `+0x94` at `0x10055ae4`. That slot
+calls identity `+0x98` and retries `0xffffdb46` up to 300 times.
 
 Send slot `+0x40` (`0x1005a3c0`) calls virtual `+0x14` on the object
 at port `+0xa0`. That out-port method begins at `0x10067f50` and
@@ -125,16 +124,13 @@ Read slot `+0x4c` (`0x1005a360`) waits on the mutex at port `+0x70`,
 copies the buffer at port `+0x74` through `0x10053420`, and releases
 the mutex.
 
-The only `midiInOpen` is at `0x10067878`, inside in-port open
-`0x10067850`. It passes callback flag `0x30000`, callback
-`0x10067990`, the in-port as the instance, and the WinMM device
-index at in-port `+0x8`. The callback forwards to in-port
-`0x100679b0`. Message `0x3c4` calls virtual `+0x4` on the observer
-at in-port `+0x4`, then requeues the header with `midiInAddBuffer`.
-The open passes port `+0x58` as that observer. Vtable `0x101739b0`
-slot `+0x4` is `0x1005a4c0`, which locks the same mutex and writes
-the same buffer through `0x10053310`. That routine stores the
-received bytes and treats `0xF7` as the end of a SysEx message.
+The only `midiInOpen` is at `0x10067878`, inside `0x10067850`. It
+passes callback flag `0x30000`, callback `0x10067990`, the in-port,
+and the WinMM index at in-port `+0x8`. In `0x100679b0`, message
+`0x3c4` calls virtual `+0x4` on the observer at in-port `+0x4`, then
+requeues with `midiInAddBuffer`. Port `+0x58` is that observer.
+Slot `+0x4` of vtable `0x101739b0` is `0x1005a4c0`, which writes the
+buffer through `0x10053310` and treats `0xF7` as the SysEx end.
 
 `InterposerRegisterCallback` at `0x10063577` and
 `libusb_control_transfer` at `0x1005304e` are in this image and are
@@ -142,22 +138,19 @@ not on this chain.
 
 ### Endpoint mapping
 
-Separate from the route above. `midiInOpen` and the out-port open
-(`midiOutOpen` at `0x10067e8f`) take a WinMM device index chosen by
-the scan. Neither call carries an interface number or an endpoint
-address. This user-mode chain does not enter the kernel driver. A
+`midiInOpen` and `midiOutOpen` (`0x10067e8f`) take the WinMM index
+from the scan. Neither carries an interface number or an endpoint
+address, and this chain does not enter the kernel driver. A
 descriptor read or one capture would bind that index to an endpoint.
 
 ## Operation matrix
 
 Direction is host to device unless a row says otherwise. Librarian
-and edit bodies are the bytes before the Parker envelope described in
-the static trace. Port, sequence, and fragment are chosen at runtime,
-so those frames are not byte-complete. The command bytes and waits
-are that catalog, compared here once. Values are little-endian. One
-librarian transaction is in flight. Reply matching is queue order and
-response class 1 in the Windows receiver from the static trace. That
-receiver shows no echo of the opcode or the slot.
+and edit bodies are the bytes before the Parker envelope in the
+static trace. Port, sequence, and fragment are runtime fields.
+Command bytes and waits are that catalog, little-endian. One
+librarian transaction is in flight. The Windows receiver matches
+queue order and response class 1, with no echo of the opcode or slot.
 
 | Operation | Framing | Match, timing, failure | Evidence still required |
 | --- | --- | --- | --- |
@@ -179,21 +172,30 @@ that wait on the last piece.
 
 ## Numbered stored read
 
-The device effect is open. Windows navigation `0x1006c040` calls
-select `0x1009c8d0` and then the current-buffer read `0x1009c6a0`.
-On that route the host changes the setup it inspects. Cache reader
-`0x10085d50` distinguishes the current-buffer index from a numbered
-index. The slice read in this checkout does not call select.
+A numbered read's effect on the amp is unverified. This page does not
+authorize a capture. The identity draft sends no numbered read.
 
-Still required: the macOS numbered-read caller, Windows rename branch
-`0x1007e760` followed to the queued bytes, and a later owner capture
-of the active preset before and after one numbered `0x0b` with no
-select in that run. This page does not authorize that capture. The
-identity draft sends no numbered read.
+Windows navigation `0x1006c040` selects (`0x1009c8d0`, command `0x0d`
+at `0x1009d658`) and then reads index `0xffffffff`. Rename
+`0x1007e760` does not select. At `0x1007efca` it reads the index from
+`0x1001e2f0` unless that value is `0xffffffff`. Cache `0x10085d50`
+may return a numbered hit. A miss calls slot `+0x30` of the object
+`0x10085ee0` builds at cache `+0x70` with vtable `0x10176334`. That
+slot is `0x1009d4b0`: command `0x0b` and the 4-byte index, queued by
+`0x1009cd00`. Store `0x1007f178` reuses the index. Select has no
+other direct caller.
+
+macOS navigation `0x1000e85f2` selects through `0x10006e1bc` (slot
+`+0x78` is `0x10005570e`, command `0x0d` at `0x100055735`) and then
+reads index `0xffffffff`. Caller `0x10004e90c` does not select. It
+reads the index from `0x1000f4dc0` unless that value is `0xffffffff`.
+Cache `0x100125d6e` may return a numbered hit. A miss calls slot
+`+0x68` of the object `0x10012687e` stores at cache `+0xc0` from
+`0x100055e38` (vtable `0x10036c020`). That slot is `0x1000555ba`:
+command `0x0b` and the 4-byte index, queued by `0x100054ccc`.
 
 ## Outside this comparison
 
 Firmware install, reset, and DFU stay on
 [#541](https://github.com/guirossibrum/VariaxWorkbench/issues/541).
-Container product and version words stay in the static trace. Linux,
-an authentic V30 preset, and store atomicity remain open.
+Linux, an authentic V30 preset, and store atomicity remain open.
