@@ -2,6 +2,8 @@
 
 mod inventory;
 mod native;
+mod spider;
+pub use spider::open_spider_v30;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +35,7 @@ pub struct RawMidiAttachment {
     usb_path: String,
     address: u8,
     identity: AttachmentIdentity,
+    route: RouteClass,
 }
 
 impl RawMidiAttachment {
@@ -49,6 +52,7 @@ impl RawMidiAttachment {
             usb_path: usb_path.into(),
             address,
             identity,
+            route: RouteClass::LinuxPodxtRawMidi,
         })
     }
 
@@ -62,7 +66,7 @@ impl RawMidiAttachment {
             Ok(())
         } else {
             Err(format!(
-                "selected PODxt Live USB {} address {} or its ALSA MIDI node changed",
+                "selected USB {} address {} or its ALSA MIDI node changed",
                 self.usb_path, self.address
             ))
         }
@@ -518,7 +522,7 @@ fn open_verified_port(
         Ok(())
     })();
     if let Err(failure) = verified {
-        let cleanup = observe_boundary(RouteClass::LinuxPodxtRawMidi, Stage::Release, || {
+        let cleanup = observe_boundary(selected.route, Stage::Release, || {
             checked_close(device.clone(), port, close)
         })
         .err();

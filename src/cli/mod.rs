@@ -271,6 +271,7 @@ pub(super) fn run(command: Option<Command>, args: Vec<OsString>) -> Result<(), C
                 family.to_str().ok_or("family must be valid Unicode")?,
             )),
             (W::RigCheckRun, []) => rig_check::real(None),
+            (W::RigCheckSpiderV30Identity, []) => rig_check::spider_v30_identity(),
             (W::RigCheckContinue, [report]) => rig_check::real(Some(Path::new(report))),
             (W::RigCheckPractice, [out]) => rig_check::practice(Path::new(out)),
             (W::RigCheckReportShow, [report]) => rig_check::show(Path::new(report)),
@@ -340,6 +341,7 @@ pub(super) fn run(command: Option<Command>, args: Vec<OsString>) -> Result<(), C
                 | W::PresetRename
                 | W::DeviceCapabilities
                 | W::RigCheckRun
+                | W::RigCheckSpiderV30Identity
                 | W::RigCheckContinue
                 | W::RigCheckPractice
                 | W::RigCheckReportShow

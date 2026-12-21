@@ -68,8 +68,9 @@ prerequisites, and typed session logging. Destructive commands must require
 explicit confirmation flags. Use fake transports in tests and leave real runs
 to the owner.
 
-Spider V30 first identity is an offline protocol path. Its CLI command
-and Rig Check step await the native adapter. [#627](https://github.com/guirossibrum/VariaxWorkbench/issues/627)
+`rig-check spider-v30-identity` opens the standalone Spider V30 identity
+step on Linux. It uses the shared identity gate and the [switch inventory](switch-state.md).
+The owner card remains pending approval. [#628](https://github.com/guirossibrum/VariaxWorkbench/issues/628)
 
 The Workbench HD branch of the shared Open File action uses the same parser
 as `preset inspect FILE`. It prints the format and names from WB2P presets,

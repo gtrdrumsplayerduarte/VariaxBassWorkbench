@@ -563,3 +563,12 @@ authorization and implementation are tracked in #265.
 - 1.2 (2026-11-25): added app-message and Follow coverage and strict save prerequisites.
 - 1.1 (2026-11-25): added the conditional Variax firmware evidence step (#271).
 - 1.0 (2026-11-25): first catalogue.
+
+
+## Standalone Spider V30 check
+
+Step 9.1 runs only through `variax-workbench rig-check spider-v30-identity` on
+Linux. It asks one attached V30 for identity once and reports its checked MIDI
+release. It uses G1 and G2 and the [Spider V30 path switch](../switch-state.md).
+See the [draft owner card](../test-cards/spider-v30-identity-test-card.md)
+for approval, startup state, and expected output.

@@ -214,9 +214,31 @@ pub(crate) enum Control {
 }
 
 #[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpiderIdentityResult {
+    Normal,
+    Updater,
+    UnknownMode,
+    IncompleteMode,
+    WrongUsbId,
+    WrongManufacturer,
+    WrongFamily,
+    WrongSubtype,
+    Timeout,
+    Stopped,
+    Disconnected,
+    LateReply,
+    TransportFailed,
+}
+
+#[derive(Clone, Copy, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub(crate) enum Event {
     Opened,
+    SpiderIdentity {
+        result: SpiderIdentityResult,
+        released: bool,
+    },
     RunStarted {
         mode: Mode,
     },
@@ -402,6 +424,15 @@ pub(super) fn run_started(mode: Mode) {
 
 pub(super) fn admit() {
     record(Severity::Info, Event::Admitted);
+}
+
+pub(super) fn spider_identity(result: SpiderIdentityResult, released: bool) {
+    let severity = if released && matches!(result, SpiderIdentityResult::Normal) {
+        Severity::Info
+    } else {
+        Severity::Warn
+    };
+    record(severity, Event::SpiderIdentity { result, released });
 }
 
 pub(super) fn complete(status: Status) {
