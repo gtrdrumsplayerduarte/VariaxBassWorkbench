@@ -1,6 +1,6 @@
 # Spider V30 identity card (draft)
 
-**Do not run this draft before the owner approves it.**
+**The owner approved this identity-only run on 2026-12-21.** [Approval and run scope](https://github.com/guirossibrum/VariaxWorkbench/issues/542#issuecomment-7929602274)
 This card covers one read-only identity exchange for
 [#542](https://github.com/guirossibrum/VariaxWorkbench/issues/542).
 The inquiry and reply checks come from the pinned Spider V Remote
