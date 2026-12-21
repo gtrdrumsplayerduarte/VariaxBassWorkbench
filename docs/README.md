@@ -44,6 +44,11 @@ Packet detail for #482–#501 is
 Spider V Remote 2.01 wire timing is
 [spider-v-wire-transactions.md](reference/spider-v-wire-transactions.md)
 ([#542](https://github.com/guirossibrum/VariaxWorkbench/issues/542)).
+The Spider V30 tab design is
+[spider-v30-design.md](design/spider-v30-design.md), with the window
+wireframes, and the parity audit is
+[spider-v30-parity-audit.md](research/spider-v30-parity-audit.md)
+([#623](https://github.com/guirossibrum/VariaxWorkbench/issues/623)).
 [Test cards](test-cards/) are procedures. The Spider V30 identity
 draft is pending and is not an owner run:
 [spider-v30-identity-test-card.md](test-cards/spider-v30-identity-test-card.md).

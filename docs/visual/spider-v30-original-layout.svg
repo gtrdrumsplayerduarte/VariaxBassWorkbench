@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="760" viewBox="0 0 1100 760" role="img" aria-labelledby="title desc">
+<title id="title">Spider V Remote 2.01 regions</title>
+<desc id="desc">Own drawing of named regions from the Windows Spider V Remote 2.01 executable. Boxes are a reading order. Pixel positions were not recovered. No vendor pixels or artwork.</desc>
+<style>text{font-family:sans-serif;font-size:13px;fill:#ebebeb}.title{font-size:16px;font-weight:bold}.small{font-size:11px;fill:#c8c8c8}.note{font-size:12px;fill:#c0c0c0}</style>
+<rect width="1100" height="760" fill="#000000"/>
+<text x="24" y="28" class="title">Spider V Remote 2.01 · Windows named regions</text>
+<text x="24" y="48" class="note">Input 6, Spider V Remote.exe 5e708108. Order is from type and resource names, not a measured window.</text>
+<rect x="24" y="64" width="1052" height="36" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="86" class="small">StyleableWindow · title Spider V Remote · minimize, maximize, close</text>
+<rect x="24" y="108" width="160" height="44" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="34" y="134" class="small">Leading decoration</text>
+<rect x="192" y="108" width="884" height="44" rx="6" fill="#1b1b1b" stroke="#78dce8" stroke-width="2"/>
+<text x="204" y="126" class="small">ToneAndTempo</text>
+<text x="204" y="142" class="small">tone name · Load/Save · tempo · tap · hide/show librarian</text>
+<rect x="24" y="160" width="280" height="470" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="182" class="small">SpiderVLibrarian (can hide)</text>
+<text x="36" y="202" class="small">Device presets | Impulse responses</text>
+<text x="36" y="222" class="small">list rows · color · delete</text>
+<text x="36" y="242" class="small">edit-target highlight</text>
+<text x="36" y="270" class="small">IR tab is family-static.</text>
+<text x="36" y="286" class="small">V30 availability unproven.</text>
+<rect x="312" y="160" width="764" height="150" rx="6" fill="#161616" stroke="#6a6a6a" stroke-width="2"/>
+<text x="324" y="180" class="small">Signal flow · horizontal named; vertical also exists, default unverified</text>
+<rect x="324" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="344" y="218" class="small">Amp</text>
+<rect x="398" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="418" y="218" class="small">Cab</text>
+<rect x="472" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="492" y="218" class="small">FX1</text>
+<rect x="546" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="566" y="218" class="small">FX2</text>
+<rect x="620" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="640" y="218" class="small">FX3</text>
+<rect x="694" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="706" y="218" class="small">Reverb</text>
+<rect x="768" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="786" y="218" class="small">Gate</text>
+<rect x="842" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="864" y="218" class="small">EQ</text>
+<rect x="916" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="928" y="218" class="small">Volume</text>
+<rect x="990" y="196" width="68" height="36" rx="4" fill="#141414" stroke="#78dce8"/><text x="1008" y="218" class="small">Wah</text>
+<text x="324" y="256" class="small">Also named, V30 unproven: Compressor, IR, IR 2, Mic, Mic 2, Crossover, footswitch badges 1–5</text>
+<text x="324" y="274" class="small">Each block: enable, post. FX8 and FX9 are strings only, with no engine id found.</text>
+<rect x="312" y="318" width="764" height="312" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="324" y="340" class="small">Editor · model catalog and parameter sliders</text>
+<rect x="324" y="356" width="220" height="250" rx="4" fill="#141414" stroke="#5a5a5a"/>
+<text x="336" y="378" class="small">Model catalog</text>
+<text x="336" y="396" class="small">amp / cab / fx list</text>
+<rect x="556" y="356" width="500" height="250" rx="4" fill="#141414" stroke="#5a5a5a"/>
+<text x="568" y="378" class="small">Param editor · single and dual sliders</text>
+<text x="568" y="396" class="small">Tweak / expression assign</text>
+<text x="568" y="414" class="small">Which controls a V30 model shows is #543</text>
+<rect x="24" y="638" width="1052" height="40" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="662" class="small">Status · USB · connection text · Help · Options · trailing decoration</text>
+<text x="24" y="704" class="note">Dialogs open on top: unsaved changes, overwrite, backup, preset info, options, about, legal, login, progress, tuner block.</text>
+<text x="24" y="724" class="note">macOS storyboards were not decoded. Do not read this drawing as the macOS window.</text>
+</svg>
