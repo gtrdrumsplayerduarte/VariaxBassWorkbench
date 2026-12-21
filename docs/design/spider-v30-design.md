@@ -49,7 +49,7 @@ librarian stay off the tab.
 | Connection | Status text, including "No Connection!" | `src/app/shell/detect.rs` | Say so only after product `0x220000`. #542. |
 | Tone bar | `ToneAndTempo`: name, Load/Save, tempo, tap, hide librarian | Editor chrome pattern in `src/app/shell/editor_chrome.rs` | Tempo and tap wait on #543. Hide librarian is local view state. |
 | Librarian | `SpiderVLibrarian`, device presets and impulse responses | Row pattern in `src/families/podxt/file/bank/librarian.rs` | Device slots only. IR tab stays hidden. Count and side effects are #542. |
-| Signal flow | Amp, Cab, FX1–FX3, Reverb, Gate, EQ, Volume, Wah | `src/shared/ui/controls.rs` `Selector` | Draw only those nine. Compressor, IR, mic and Crossover wait on #543. |
+| Signal flow | Amp, Cab, FX1, FX2, FX3, Reverb, Gate, EQ, Volume, Wah | `src/shared/ui/controls.rs` `Selector` | Draw these ten separately. Compressor, IR, mic and Crossover wait on #543. |
 | Editor | Model catalog, single and dual sliders, tweak | `src/shared/ui/controls.rs` | Which V30 models and ranges exist is #543. Send nothing until then. |
 | Status | USB icon, connection text, Help, Options | `status_line` in `src/app/shell/mod.rs` | Help uses our text (#403). Do not ship the vendor legal page. |
 | Progress | `ProgressView`, `TitledWaitScreen` | Modal pattern in `src/families/variax/editor/device_sync.rs` | Titles are static. Whether Cancel stops the amp is #542. |
