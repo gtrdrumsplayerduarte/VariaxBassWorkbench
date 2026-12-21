@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="760" viewBox="0 0 1100 760" role="img" aria-labelledby="title desc">
+<title id="title">Proposed Spider V30 tab</title>
+<desc id="desc">Own drawing of a Spider V30 tab. Preset names, the selected amp and the knobs are examples. The preset list starts visible. No vendor pixels or artwork.</desc>
+<style>text{font-family:sans-serif;font-size:13px;fill:#ebebeb}.title{font-size:16px;font-weight:bold}.small{font-size:11px;fill:#c8c8c8}.note{font-size:12px;fill:#c0c0c0}</style>
+<rect width="1100" height="760" fill="#000000"/>
+<text x="24" y="28" class="title">Proposed Spider V30 tab</text>
+<text x="24" y="48" class="note">The preset list starts visible and can be hidden. Names and knobs are examples, not a V30 catalogue.</text>
+<rect x="24" y="64" width="1052" height="36" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="86" class="small">Home    PODxt    Variax    Spider V30    Find devices</text>
+<rect x="24" y="108" width="1052" height="44" rx="6" fill="#1b1b1b" stroke="#78dce8" stroke-width="2"/>
+<text x="36" y="126" class="small">Connected · Spider V 30</text>
+<text x="36" y="142" class="small">Lux Drive · Open · Save · 120 · Tap · Hide preset list</text>
+<rect x="24" y="160" width="280" height="470" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="182" class="small">Preset list · starts visible</text>
+<rect x="36" y="196" width="248" height="28" rx="4" fill="#141414" stroke="#5a5a5a"/><text x="48" y="214" class="small">1   Clean</text>
+<rect x="36" y="230" width="248" height="28" rx="4" fill="#141414" stroke="#78dce8"/><text x="48" y="248" class="small">2   Lux Drive</text>
+<rect x="36" y="264" width="248" height="28" rx="4" fill="#141414" stroke="#5a5a5a"/><text x="48" y="282" class="small">3   Edge</text>
+<rect x="36" y="298" width="248" height="28" rx="4" fill="#141414" stroke="#5a5a5a"/><text x="48" y="316" class="small">4   Room</text>
+<text x="36" y="360" class="small">Device presets only. Can be hidden.</text>
+<text x="36" y="378" class="small">No impulse-response list.</text>
+<rect x="312" y="160" width="764" height="120" rx="6" fill="#161616" stroke="#6a6a6a" stroke-width="2"/>
+<text x="324" y="180" class="small">Signal flow · Amp is selected</text>
+<rect x="324" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#78dce8" stroke-width="3"/><text x="344" y="212" class="small">Amp</text>
+<rect x="398" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="418" y="212" class="small">Cab</text>
+<rect x="472" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="492" y="212" class="small">FX1</text>
+<rect x="546" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="566" y="212" class="small">FX2</text>
+<rect x="620" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="640" y="212" class="small">FX3</text>
+<rect x="694" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="706" y="212" class="small">Reverb</text>
+<rect x="768" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="786" y="212" class="small">Gate</text>
+<rect x="842" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="864" y="212" class="small">EQ</text>
+<rect x="916" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="928" y="212" class="small">Volume</text>
+<rect x="990" y="192" width="68" height="32" rx="4" fill="#141414" stroke="#6a6a6a"/><text x="1008" y="212" class="small">Wah</text>
+<text x="324" y="256" class="small">Compressor, impulse response, mic and crossover stay off this row.</text>
+<rect x="312" y="288" width="764" height="342" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="324" y="310" class="small">Amp · example models and knobs</text>
+<rect x="324" y="324" width="220" height="280" rx="4" fill="#141414" stroke="#5a5a5a"/>
+<text x="336" y="346" class="small">Model</text>
+<rect x="336" y="358" width="196" height="26" rx="4" fill="#1b1b1b" stroke="#78dce8"/><text x="348" y="376" class="small">Lux Drive</text>
+<rect x="336" y="390" width="196" height="26" rx="4" fill="#1b1b1b" stroke="#5a5a5a"/><text x="348" y="408" class="small">Crunch</text>
+<rect x="336" y="422" width="196" height="26" rx="4" fill="#1b1b1b" stroke="#5a5a5a"/><text x="348" y="440" class="small">Lead</text>
+<text x="336" y="478" class="small">Examples only</text>
+<rect x="560" y="324" width="490" height="280" rx="4" fill="#141414" stroke="#5a5a5a"/>
+<text x="576" y="346" class="small">Knobs · examples</text>
+<rect x="576" y="366" width="88" height="64" rx="8" fill="#1b1b1b" stroke="#78dce8"/><text x="596" y="402" class="small">Drive</text>
+<rect x="680" y="366" width="88" height="64" rx="8" fill="#1b1b1b" stroke="#6a6a6a"/><text x="704" y="402" class="small">Bass</text>
+<rect x="784" y="366" width="88" height="64" rx="8" fill="#1b1b1b" stroke="#6a6a6a"/><text x="812" y="402" class="small">Mid</text>
+<rect x="888" y="366" width="88" height="64" rx="8" fill="#1b1b1b" stroke="#6a6a6a"/><text x="908" y="402" class="small">Treble</text>
+<rect x="576" y="448" width="88" height="64" rx="8" fill="#1b1b1b" stroke="#6a6a6a"/><text x="588" y="484" class="small">Presence</text>
+<text x="576" y="540" class="small">Nothing is sent until the control is known.</text>
+<text x="576" y="560" class="small">No account and no online tones.</text>
+<rect x="24" y="638" width="1052" height="40" rx="6" fill="#1b1b1b" stroke="#6a6a6a" stroke-width="2"/>
+<text x="36" y="662" class="small">Spider V 30 · Help · Preferences</text>
+<text x="24" y="704" class="note">Save, overwrite and progress use the usual dialogs. Tuner mode covers the window and sends nothing.</text>
+<text x="24" y="724" class="note">Preset files and backups are not part of this picture.</text>
+</svg>
