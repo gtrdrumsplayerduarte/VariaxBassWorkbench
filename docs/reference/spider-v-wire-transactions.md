@@ -86,20 +86,67 @@ updater predicate already recorded in the static trace.
 
 ## Routes
 
-The physical route is open. Candidate entry points remain the
-discovery row of the static trace. The driver INF registers audio
-and MIDI categories and does not name an endpoint address. Linux has
-no host image in the pinned set. After identity, Windows still builds
-the Parker port recorded in the static trace. Editor, librarian, and
-echo remain diagnostic names. Their port numbers are open.
+Windows identity uses the WinMM path in the next section. The driver
+INF registers audio and MIDI categories and does not name an endpoint
+address. Linux has no host image in the pinned set. After identity,
+Windows still builds the Parker port recorded in the static trace.
+Editor, librarian, and echo remain diagnostic names. Their port
+numbers are open.
 
-Evidence required before a route is chosen:
+## Windows identity transport
 
-- The class installed in the identity port object above.
-- The send and read slots followed to a MIDI long-message call, an
-  interposer control call, or a libusb transfer.
-- The interface number and endpoint address those calls use.
-- One capture showing which endpoint carried the six-byte inquiry.
+File `APIV3EngineDLL.dll` from Spider V Remote 2.01, SHA-256
+`a46c6161d7e2a8ef4f73ecb5ad277ad1a87d7c82ca13ea4a36b210f9d34f5edf`,
+image base `0x10000000`. Locations below are virtual addresses in
+that image.
+
+The port at Windows `this+0xa8` is an `L6SystemMidiMsgPort`.
+Constructor `0x10059bd0` writes vtable `0x1017394c`. The install
+immediately before Parker construction stores it at `0x10054a3f`.
+This is not the Parker multiplexor. The same install calls scan
+slot `+0x38` (`0x10068890`) up to 25 times, sleeping 1 s between
+tries.
+
+The scan calls `midiInGetNumDevs` and `midiInGetDevCapsW`. A nonzero
+result from `0x100687c0` selects the device. The input match stores
+an `L6MIDIInPortMME` (vtable `0x10174d70`) at port `+0x64`. The
+output match stores an `L6MIDIOutPortMME` (vtable `0x10174dc8`) at
+port `+0xa0`. Connect method `0x10059fa0` (vtable `+0x4`) calls
+`0x1005a5e0` (vtable `+0x58`) at `0x1005a089`. That opens the
+in-port, starts input, and opens the out-port. On success,
+`0x1005a13f` sets the byte at port `+0x14` that send requires. The
+install does not call this connect method. This pass does not name
+the device method that does.
+
+Send slot `+0x40` (`0x1005a3c0`) calls virtual `+0x14` on the object
+at port `+0xa0`. That out-port method begins at `0x10067f50` and
+calls `midiOutLongMsg` at `0x1006803a` after the header is prepared.
+Read slot `+0x4c` (`0x1005a360`) waits on the mutex at port `+0x70`,
+copies the buffer at port `+0x74` through `0x10053420`, and releases
+the mutex.
+
+The only `midiInOpen` is at `0x10067878`, inside in-port open
+`0x10067850`. It passes callback flag `0x30000`, callback
+`0x10067990`, the in-port as the instance, and the WinMM device
+index at in-port `+0x8`. The callback forwards to in-port
+`0x100679b0`. Message `0x3c4` calls virtual `+0x4` on the observer
+at in-port `+0x4`, then requeues the header with `midiInAddBuffer`.
+The open passes port `+0x58` as that observer. Vtable `0x101739b0`
+slot `+0x4` is `0x1005a4c0`, which locks the same mutex and writes
+the same buffer through `0x10053310`. That routine stores the
+received bytes and treats `0xF7` as the end of a SysEx message.
+
+`InterposerRegisterCallback` at `0x10063577` and
+`libusb_control_transfer` at `0x1005304e` are in this image and are
+not on this chain.
+
+### Endpoint mapping
+
+Separate from the route above. `midiInOpen` and the out-port open
+(`midiOutOpen` at `0x10067e8f`) take a WinMM device index chosen by
+the scan. Neither call carries an interface number or an endpoint
+address. This user-mode chain does not enter the kernel driver. A
+descriptor read or one capture would bind that index to an endpoint.
 
 ## Operation matrix
 
@@ -114,7 +161,7 @@ receiver shows no echo of the opcode or the slot.
 
 | Operation | Framing | Match, timing, failure | Evidence still required |
 | --- | --- | --- | --- |
-| Identity | Six-byte inquiry. Device to host in two windows. | The predicate above. Failure `0xffffdb46`. No resend. | Port class and endpoint. |
+| Identity | Six-byte inquiry. Device to host in two windows. | The predicate above. Failure `0xffffdb46`. No resend. | USB endpoint. The Windows port class is in the transport section. |
 | Mode | No extra request. Text at reply byte 22. | State 1, state 3, or neither. | A captured reply that shows where the version string ends. |
 | Current buffer | Read `0x0b`, index `ff ff ff ff`. | Windows waits 15 s. macOS waits 1 s. Timeout `0xffffffe4`. Completion length drops a four-byte status. | One authentic V30 buffer. Body layout stays in the preset-format note. The packaged seed is product `0x220002`. |
 | Numbered read | Read `0x0b` and one 32-bit index. | Same waits as the current-buffer read. | Whether the amp changes its active preset. |
