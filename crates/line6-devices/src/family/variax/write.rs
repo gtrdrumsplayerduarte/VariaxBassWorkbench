@@ -409,6 +409,11 @@ fn validate_edits(edits: &[Edit<'_>]) -> Result<(), String> {
 /// (2026-12-21 reload test). Send every edit as the full program (0x43).
 pub const OUR_TESTS_FULL_PROGRAM_EDITS: bool = true;
 
+/// OUR TESTS ONLY: the Variax 500 Lab waits 400 ms after each 0x43 so the
+/// guitar can rebuild the sound. Back-to-back 0x43 froze the 500 (2026-12-22).
+pub const OUR_TESTS_FULL_PROGRAM_SETTLE: std::time::Duration =
+    std::time::Duration::from_millis(400);
+
 fn send_edits<L: Link>(
     session: &mut Session<L>,
     edits: &[Edit<'_>],
@@ -428,7 +433,9 @@ fn send_edits<L: Link>(
             return Ok(());
         };
         if OUR_TESTS_FULL_PROGRAM_EDITS {
-            return WriteRequest(G6, Message::Full(&full(next))).send_with(session, stopping, write);
+            WriteRequest(G6, Message::Full(&full(next))).send_with(session, stopping, write)?;
+            session.link.pause(OUR_TESTS_FULL_PROGRAM_SETTLE);
+            return Ok(());
         }
         if wait_for_ack {
             send_difference(session, &bytes, stopping)
@@ -441,11 +448,16 @@ fn send_edits<L: Link>(
             return Err("Variax transfer stopped.".into());
         }
         match edit {
-            Edit::Full(program) => WriteRequest(G6, Message::Full(&full(program))).send_with(
-                session,
-                &mut stopping,
-                write,
-            )?,
+            Edit::Full(program) => {
+                WriteRequest(G6, Message::Full(&full(program))).send_with(
+                    session,
+                    &mut stopping,
+                    write,
+                )?;
+                if OUR_TESTS_FULL_PROGRAM_EDITS {
+                    session.link.pause(OUR_TESTS_FULL_PROGRAM_SETTLE);
+                }
+            }
             Edit::Difference { previous, next } => {
                 send_diff(session, previous, next, &mut stopping)?;
             }
@@ -454,12 +466,18 @@ fn send_edits<L: Link>(
                 transition,
                 full: program,
             } => {
-                send_diff(session, previous, transition, &mut stopping)?;
+                // OUR TESTS: one full program per tuning step, not two.
+                if !OUR_TESTS_FULL_PROGRAM_EDITS {
+                    send_diff(session, previous, transition, &mut stopping)?;
+                }
                 WriteRequest(G6, Message::Full(&full(program))).send_with(
                     session,
                     &mut stopping,
                     write,
                 )?;
+                if OUR_TESTS_FULL_PROGRAM_EDITS {
+                    session.link.pause(OUR_TESTS_FULL_PROGRAM_SETTLE);
+                }
             }
             Edit::Tone(value) => {
                 WriteRequest(G6, Message::Tone((127.0 * value) as u8)).send(session)?
