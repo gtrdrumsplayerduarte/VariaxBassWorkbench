@@ -91,6 +91,8 @@ fn reply_decodes_words_checksum_and_name() {
     let words = synthetic_words(MEMBER_BASS_705);
     let slot = BassSlot::stored(0x57).unwrap();
     let block = BassBlock::decode(MEMBER_BASS_705, slot, &reply(6, 0x57, &words)).unwrap();
+    assert_eq!(block.member(), MEMBER_BASS_705);
+    assert_eq!(block.slot(), slot);
     assert_eq!(block.words(), &words[..]);
     let (computed, stored) = block.checksum();
     assert_eq!(computed, stored);
@@ -102,6 +104,8 @@ fn bass_700_block_decodes_without_a_name() {
     let words = synthetic_words(MEMBER_BASS_700);
     let slot = BassSlot::stored(0x40).unwrap();
     let block = BassBlock::decode(MEMBER_BASS_700, slot, &reply(2, 0x40, &words)).unwrap();
+    assert_eq!(block.member(), MEMBER_BASS_700);
+    assert_eq!(block.slot(), slot);
     assert_eq!(block.words().len(), 1265);
     assert_eq!(block.name(), None);
 }
