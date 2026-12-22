@@ -155,7 +155,7 @@ pub(super) fn run<B: Backend>(
                 .detail
                 .push_str(&format!(" Saving the backup failed: {error}"));
         }
-        publish_identity(row, capture.evidence()?, None)?;
+        publish_read_identity(row, capture.evidence()?, None)?;
     }
     let complete = outcome.is_ok();
     if let Err(error) = &outcome {
