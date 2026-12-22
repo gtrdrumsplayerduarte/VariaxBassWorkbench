@@ -1857,6 +1857,95 @@ mod tests {
     }
 
     #[test]
+    fn live_body_edit_uses_each_returned_attachment_after_vdi_usb_vdi_replug() {
+        use super::super::BODY;
+        use crate::editor::detection::fixture_device_key;
+        use crate::editor::tabs::ReconnectProgress;
+        use line6_devices::family::variax::editor_library::StartupSelection;
+        use variax_workbench::session_log::{Endpoint, Operation, SessionLog, Severity};
+
+        let folder = tempfile::tempdir().unwrap();
+        let (log, guard) =
+            SessionLog::open_lossless_for_test(Some(folder.path().to_owned()), Severity::Trace);
+        let trace = Operation::with_log(&log, Endpoint::Variax);
+        let (ctx, mut app) = app();
+        let editor = app.variax_mut();
+        editor.open_example();
+        let starting = super::super::refresh::tests::verified_tab();
+        connect_to(editor, &starting, None);
+        let original = starting.device.key.attachment;
+        super::super::refresh::tests::download(editor, &ctx);
+        let position = Preset::new(3, 2).unwrap();
+        editor.document.as_mut().unwrap().select(3, 2).unwrap();
+
+        // The first and third returns change only the VDI generation.
+        // The USB replug also replaces the USB address, registry record and generation.
+        let address = original.address.unwrap();
+        let generation = original.generation;
+        for (address, generation, registry, linked) in [
+            (address, generation, original.registry_id, 100),
+            (address + 1, generation + 1, Some(602), 101),
+            (address + 1, generation + 1, Some(602), 102),
+        ] {
+            editor.reconnect.remember_program(Some(position));
+            editor.observe_device(None);
+            let mut returned = super::super::refresh::tests::verified_tab();
+            returned.device.key = fixture_device_key(
+                &original.path,
+                address,
+                generation,
+                registry,
+                "variax",
+                Some(linked),
+            );
+            let device = connect_to(editor, &returned, None);
+            if linked != 101 {
+                editor.reconnect.inject_result(StartupSelection::Bank {
+                    bank: 3,
+                    matches: 1,
+                    slot: Some(position),
+                });
+            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                match editor.poll_same_guitar_reconnect(&ctx, &trace) {
+                    ReconnectProgress::Complete => break,
+                    ReconnectProgress::Waiting => {
+                        assert!(Instant::now() < deadline);
+                        std::thread::yield_now();
+                    }
+                    ReconnectProgress::Failed(error) => panic!("{error}"),
+                }
+            }
+            assert!(editor.has_current_guitar_library());
+            assert!(!editor.has_historical_guitar_library());
+            let old = editor.model_id(BODY).unwrap();
+            let new = if old == 0x03100003 {
+                0x03100004
+            } else {
+                0x03100003
+            };
+            let outcome = editor.apply_change(|preset| preset.select_model(BODY, new));
+            editor.record_edit(
+                EditorAction::Model {
+                    slot: BODY,
+                    old,
+                    new,
+                    input: WidgetInput::Pointer,
+                },
+                outcome,
+            );
+            complete(editor);
+            assert_eq!(device.calls.lock().unwrap().len(), 1, "{:?}", editor.error);
+            assert_eq!(editor.model_id(BODY), Some(new));
+        }
+        drop(guard);
+        let text = std::fs::read_to_string(log.status().path.unwrap()).unwrap();
+        assert_eq!(text.matches("\"case\":\"unchanged\"").count(), 3, "{text}");
+        assert!(!text.contains("historical_library"));
+    }
+
+    #[test]
     fn reconnect_waits_for_send_and_checked_release_and_reports_failures() {
         use crate::editor::tabs::ReconnectProgress;
         use line6_devices::family::variax::editor_library::StartupSelection;
@@ -2025,17 +2114,25 @@ mod tests {
 
     fn connect(editor: &mut VariaxEditor, cancelled: Option<mpsc::Sender<()>>) -> Arc<Fake> {
         let tab = super::super::refresh::tests::verified_tab();
+        connect_to(editor, &tab, cancelled)
+    }
+
+    fn connect_to(
+        editor: &mut VariaxEditor,
+        tab: &DeviceTab,
+        cancelled: Option<mpsc::Sender<()>>,
+    ) -> Arc<Fake> {
         let mut preset = editor.document.as_ref().unwrap().preset().clone();
         preset.rename("Working buffer").unwrap();
         let device = Arc::new(Fake {
-            attachment: Attachment::verified(&tab).unwrap(),
+            attachment: Attachment::verified(tab).unwrap(),
             calls: Mutex::default(),
             models: Mutex::default(),
             result: preset,
             cancelled,
             failure: Mutex::new(None),
         });
-        editor.observe_device(Some(&tab));
+        editor.observe_device(Some(tab));
         editor.live_edit.device = Some(device.clone());
         device
     }

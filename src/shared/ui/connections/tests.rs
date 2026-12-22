@@ -195,7 +195,11 @@ fn disconnect_at_the_close_deadline_dismisses_after_quick_replug() {
         Status::Reading { done: 0, .. }
     ));
     connections.finished(read, Ok(()));
-    assert_eq!(connections.advance(now + COMPLETE_PAUSE * 2), None);
+    let returned_at = now + COMPLETE_PAUSE * 2;
+    connections.advance(returned_at);
+    connections.advance(returned_at + RECONNECT_PRESENTATION);
+    assert!(connections.visible);
+    connections.advance(returned_at + RECONNECT_PRESENTATION + COMPLETE_PAUSE);
     assert!(!connections.visible);
     assert_eq!(connections.rows[0].attachment, replug);
 
@@ -204,7 +208,7 @@ fn disconnect_at_the_close_deadline_dismisses_after_quick_replug() {
     connections.arrived(replug, pod());
     assert!(!connections.visible);
     connections.disconnected(replug);
-    assert!(!connections.visible);
+    assert!(connections.visible);
     connections.advance(Instant::now() + RECONNECT_GRACE);
     assert!(connections.visible);
     connections.dismiss();
@@ -213,7 +217,7 @@ fn disconnect_at_the_close_deadline_dismisses_after_quick_replug() {
         ..POD
     };
     connections.arrived(after_dismissal, pod());
-    assert!(!connections.visible);
+    assert!(connections.visible);
     assert!(!connections.manual_close);
     assert_eq!(connections.rows.len(), 1);
 }
@@ -555,6 +559,8 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
     screen.connections.library_already_checked(GUITAR);
     screen.connections.dismiss();
     screen.connections.disconnected(GUITAR);
+    screen.draw(vec![]);
+    text_shape(&screen.draw(vec![]), ReconnectStatus::Disconnected.label());
     let returned = Attachment {
         generation: GUITAR.generation + 1,
         ..GUITAR
@@ -562,7 +568,7 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
     screen.connections.arrived(returned, guitar(Some(POD)));
     screen.draw(vec![]);
     let waiting = screen.draw(vec![]);
-    assert_eq!(home_text_count(&waiting, "Device connections"), 0);
+    text_shape(&waiting, ReconnectStatus::Reconnecting.label());
     assert!(
         !waiting
             .shapes
@@ -575,7 +581,10 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
         .connections
         .verified(returned, Verification::Verified);
     screen.connections.same_guitar_reconnected(returned);
+    screen.draw(vec![]);
+    screen.now += RECONNECT_PRESENTATION;
     let connected = screen.draw(vec![]);
+    text_shape(&connected, ReconnectStatus::Connected.label());
     assert!(
         !connected
             .shapes
@@ -661,7 +670,7 @@ fn later_disconnect_reopens_dismissed_window_with_linked_loss() {
         assert!(!screen.connections.visible);
 
         screen.connections.disconnected(POD);
-        assert!(!screen.connections.visible);
+        assert!(screen.connections.visible);
         screen.now = Instant::now() + RECONNECT_GRACE;
         let output = screen.draw(vec![]);
         assert!(screen.connections.visible);
@@ -712,6 +721,10 @@ fn later_disconnect_reopens_dismissed_window_with_linked_loss() {
             .connections
             .verified(fresh_guitar, Verification::Verified);
         screen.connections.library_restored(fresh_guitar);
+        screen.draw(vec![]);
+        screen.now += RECONNECT_PRESENTATION;
+        text_shape(&screen.draw(vec![]), ReconnectStatus::Connected.label());
+        screen.now += COMPLETE_PAUSE;
         screen.draw(vec![]);
         assert!(!screen.connections.visible);
     }
@@ -1089,7 +1102,7 @@ fn guitar_reverification_keeps_current_progress_and_clears_a_stale_failure() {
 }
 
 #[test]
-fn a_quiet_reconnect_opens_the_window_for_identity_or_sync_errors() {
+fn reconnect_keeps_the_window_open_for_identity_or_sync_errors() {
     for identity_mismatch in [true, false] {
         let mut screen = Screen::new();
         let c = &mut screen.connections;
@@ -1115,7 +1128,7 @@ fn a_quiet_reconnect_opens_the_window_for_identity_or_sync_errors() {
         c.library_restored(new_pod);
         c.arrived(new_guitar, guitar(Some(new_pod)));
         c.verified(new_guitar, Verification::Verified);
-        assert!(!c.visible);
+        assert!(c.visible);
         if identity_mismatch {
             c.library_retained(new_guitar);
         } else {

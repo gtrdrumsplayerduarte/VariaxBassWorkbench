@@ -2249,7 +2249,20 @@ impl DetectionService {
         let guitar = worker.guitar_trace.clone();
         let early_published = worker.early_published;
         let (job, outcome) = worker.finish();
-        if revoked || quitting {
+        let detached = revoked
+            && !quitting
+            && self
+                .attachments
+                .get(&job.attachment.path)
+                .is_none_or(|attachment| attachment.key != job.attachment);
+        if detached {
+            diagnostics::reason(
+                &trace,
+                &job,
+                ConnectionOutcome::Detached,
+                ConnectionReason::ObservedDetach,
+            );
+        } else if revoked || quitting {
             diagnostics::reason(
                 &trace,
                 &job,

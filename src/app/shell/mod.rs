@@ -1509,7 +1509,13 @@ impl Workbench {
                                 }
                                 let entry = &self.tabs.entries[index];
                                 let variax = entry.family.info().id == "variax";
-                                if let Some(editor) = (entry.editor.as_ref() as &dyn std::any::Any)
+                                let reconnect = entry.device.as_ref().and_then(|device| {
+                                    self.editor_reconnect_status(&device.device.key)
+                                });
+                                if let Some(phase) = reconnect {
+                                    status_line(ui, phase.label(), theme::MUTED);
+                                } else if let Some(editor) = (entry.editor.as_ref()
+                                    as &dyn std::any::Any)
                                     .downcast_ref::<VariaxEditor>()
                                 {
                                     status_line(
@@ -1519,7 +1525,7 @@ impl Workbench {
                                     );
                                 }
                                 if let Some(device) = &entry.device {
-                                    if !variax {
+                                    if !variax && reconnect.is_none() {
                                         connection_chip(ui, &device.status());
                                     }
                                     if device.connection == tabs::Connection::Present {

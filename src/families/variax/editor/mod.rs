@@ -1042,6 +1042,11 @@ impl VariaxEditor {
                 self.document = None;
             }
             self.refresh.observe(device, trace);
+            if let Some(device) = device.filter(|tab| tab.reuses_session_library())
+                && !self.reconnect.pending()
+            {
+                self.accept_reconnected_library(&device.device.key);
+            }
             self.follow.observe(device, trace);
             let attachment = device.and_then(live_attachment::Attachment::verified);
             self.live_edit.observe(device, attachment.clone());

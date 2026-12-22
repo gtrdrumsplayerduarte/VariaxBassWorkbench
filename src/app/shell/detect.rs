@@ -179,7 +179,6 @@ impl Workbench {
         if device.connection != Connection::Present || device.device.key != key {
             return;
         }
-        let explicit_guitar_loss = identity_miss.is_none();
         if let Some(devices) = self.detection.as_mut().and_then(|service| {
             if let Some((reason, trace)) = identity_miss {
                 service.report_guitar_identity_miss(
@@ -194,9 +193,6 @@ impl Workbench {
                 service.report_guitar_disconnect(&key, registry::DEVICE_PROFILES)
             }
         }) {
-            if explicit_guitar_loss && let Some(index) = self.tabs.index(tab) {
-                self.tabs.entries[index].notice_guitar_loss();
-            }
             self.inventory_refresh.invalidate();
             self.reconcile_connection_inventory(&devices);
             self.detection_status = self

@@ -8,6 +8,7 @@ enum InventoryState {
     Ready,
     RegistryFailure,
     InterfacesUnavailable,
+    Detached,
 }
 
 struct UsbFixture(SyntheticSysfs, Rc<Cell<InventoryState>>, Option<u64>);
@@ -82,6 +83,9 @@ impl PresenceSource for UsbFixture {
             return Err(MetadataError::Unreadable(
                 "the USB device list from macOS".into(),
             ));
+        }
+        if self.1.get() == InventoryState::Detached {
+            return Ok(Vec::new());
         }
         self.0.usb_devices()
     }
@@ -1288,6 +1292,57 @@ fn failed_podxt_release_keeps_the_worker_route_and_suspends_detection() {
         assert_eq!(event["reason"], "cleanup_failed");
     }
     assert!(!text.contains("1-1"));
+}
+
+#[test]
+fn retired_usb_identity_reports_observed_detach_without_cleanup_error() {
+    use variax_workbench::session_log::{SessionLog, Severity};
+
+    let folder = tempfile::tempdir().unwrap();
+    let (log, guard) = SessionLog::open(Some(folder.path().to_owned()), Severity::Trace);
+    let trace = TraceOperation::with_log(&log, Endpoint::Workbench);
+    let profiles = super::super::registry::DEVICE_PROFILES;
+
+    for registry in [None, Some(30)] {
+        let (mut service, state, job, now) = in_flight_with_registry(JobKind::Listen, registry);
+        service.set_trace_root(&trace);
+        let worker_trace = service.trace_identity(&job);
+        service.worker = Some(
+            Worker::start_traced(job, worker_trace, |_, _, _, _, _| {
+                Outcome::ListenerCleanupFailed
+            })
+            .unwrap(),
+        );
+        await_worker(&service);
+        state.set(InventoryState::Detached);
+        assert!(
+            service
+                .refresh_at(Scan::Automatic, profiles, now)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    drop(guard);
+    let text = std::fs::read_to_string(log.status().path.unwrap()).unwrap();
+    let records: Vec<serde_json::Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        records
+            .iter()
+            .filter(|event| event["stage"] == "verification" && event["outcome"] == "detached")
+            .count(),
+        2,
+        "{text}"
+    );
+    assert!(
+        !records
+            .iter()
+            .any(|event| event["outcome"] == "cleanup_failed"),
+        "{text}"
+    );
 }
 
 #[test]

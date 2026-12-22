@@ -41,7 +41,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-const RECONNECTING: &str = "Reconnecting…";
+const RECONNECTING: &str = variax_workbench::ui::connections::ReconnectStatus::Reconnecting.label();
 
 const PULSE: Duration = Duration::from_millis(850);
 const CLIP_PULSE: Duration = Duration::from_millis(100);
@@ -421,8 +421,11 @@ impl LivePanel {
             }
             self.reconnect_read_pending = false;
         } else if let Some(source) = previous_device.as_ref().or(self.reconnect_source.as_ref()) {
-            self.reconnect_read_pending =
-                key.is_some_and(|key| source != key && source.same_session_route(key));
+            self.reconnect_read_pending = key.is_some_and(|key| {
+                source != key
+                    && (source.same_session_route(key)
+                        || verified.is_some_and(tabs::DeviceTab::reuses_session_library))
+            });
             self.reconnect_source = None;
         }
         let interrupted_wait =
@@ -3141,10 +3144,6 @@ impl LivePanel {
         }
         if let Some(message) = self.pending_reply_message() {
             ui.weak(message);
-        }
-        #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
-        if self.device_ready() && !self.busy() && !self.held_ready() {
-            ui.weak(RECONNECTING);
         }
         if let Some(message) = &self.message {
             ui.weak(message);

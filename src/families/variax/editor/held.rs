@@ -22,7 +22,8 @@ use variax_workbench::session_log::{
 pub(super) const EDITOR_RECEIVE_WAIT: Duration = Duration::from_millis(8);
 const USB_INTERFACE_PRESENCE_INTERVAL: Duration = Duration::from_millis(500);
 
-pub(super) const RECONNECTING: &str = "Reconnecting…";
+pub(super) const RECONNECTING: &str =
+    variax_workbench::ui::connections::ReconnectStatus::Reconnecting.label();
 
 type Command = Box<dyn FnOnce(&mut Session<'_, &mut dyn Link>, &dyn Fn() -> bool) + Send>;
 

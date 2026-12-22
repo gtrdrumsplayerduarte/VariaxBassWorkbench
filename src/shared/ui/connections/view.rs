@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Stroke, StrokeKind, vec2};
 
-use super::{Attachment, Connections, Detection, LibraryStatus, Row, Status};
+use super::{Attachment, Connections, Detection, LibraryStatus, ReconnectStatus, Row, Status};
 use crate::session_log::ConnectionCardState as Card;
 use crate::ui::theme;
 
@@ -251,10 +251,15 @@ pub fn show_home(
                                 }
                                 let pending = connections.shown_rows().find(|row| {
                                     home_family(row) == Some(family.id)
-                                        && !matches!(row.status, Status::Disconnected)
+                                        && (row.recovery.is_some()
+                                            || row.status != Status::Disconnected)
                                 });
                                 ui.label(
-                                    if pending.is_some_and(|row| row.status == Status::Starting) {
+                                    if let Some(phase) = pending.and_then(Row::reconnect_status) {
+                                        phase.label()
+                                    } else if pending
+                                        .is_some_and(|row| row.status == Status::Starting)
+                                    {
                                         "PODxt Live is still starting."
                                     } else if family.id == "variax" && !recovery.is_empty() {
                                         "Guitar disconnected"
@@ -573,8 +578,12 @@ fn show_rows(
         ui.label(RichText::new(diagnostic).color(theme::DANGER));
     }
     let can_open_editor = startup && !connections.startup_sync_pending();
-    let recovery_popup =
-        !grouped && !startup && connections.rows.iter().any(|row| row.recovery.is_some());
+    let recovery_popup = !grouped
+        && !startup
+        && connections
+            .rows
+            .iter()
+            .any(|row| row.reconnect_status() == Some(ReconnectStatus::NeedsAttention));
     for row in connections
         .shown_rows()
         .filter(|row| !grouped || row_is_connecting(row))
@@ -582,7 +591,14 @@ fn show_rows(
     {
         let row_action = ui
             .push_id(row.attachment.device, |ui| {
-                device_row(ui, row, paint_artwork, startup, can_open_editor, recovery_popup)
+                device_row(
+                    ui,
+                    row,
+                    paint_artwork,
+                    startup,
+                    can_open_editor,
+                    recovery_popup,
+                )
             })
             .inner;
         action = action.or(row_action);
@@ -702,18 +718,19 @@ fn device_row(
 }
 
 fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Action> {
-    if row.reconnecting_guitar
-        && !matches!(
-            row.status,
-            Status::Disconnected
-                | Status::Failed(_)
-                | Status::Unverified(_)
-                | Status::IdentityBusy
-                | Status::UnverifiedFirmware(_)
-                | Status::Unsupported
-        )
+    if let Some(phase) = row.reconnect_status()
+        && phase != ReconnectStatus::NeedsAttention
     {
-        status_label(ui, row, Card::Checking, "Guitar reconnecting…");
+        let status = match phase {
+            ReconnectStatus::Disconnected => Card::Disconnected,
+            ReconnectStatus::Connected => Card::Connected,
+            _ => Card::Checking,
+        };
+        status_label(ui, row, status, phase.label());
+        if row.recovery_succeeded() {
+            return (can_open_editor && ui.add(action_button("Open editor")).clicked())
+                .then_some(Action::OpenEditor(row.attachment));
+        }
         return None;
     }
     if row.presence_uncertain && row.status != Status::Disconnected {
@@ -841,7 +858,12 @@ fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Act
                 .clicked()
                 .then_some(Action::Retry(row.attachment));
         }
-        Status::Disconnected => status_label(ui, row, Card::Disconnected, "Disconnected"),
+        Status::Disconnected => status_label(
+            ui,
+            row,
+            Card::Disconnected,
+            ReconnectStatus::Disconnected.label(),
+        ),
     };
     None
 }
