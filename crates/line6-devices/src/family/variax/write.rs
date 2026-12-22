@@ -404,6 +404,11 @@ fn validate_edits(edits: &[Edit<'_>]) -> Result<(), String> {
     Ok(())
 }
 
+/// OUR TESTS ONLY (windows-our-tests, never submitted): the Variax 500
+/// applies a 0x3B difference only to the string levels and the body mix
+/// (2026-12-21 reload test). Send every edit as the full program (0x43).
+pub const OUR_TESTS_FULL_PROGRAM_EDITS: bool = true;
+
 fn send_edits<L: Link>(
     session: &mut Session<L>,
     edits: &[Edit<'_>],
@@ -422,6 +427,9 @@ fn send_edits<L: Link>(
         let Some(bytes) = difference(previous, next) else {
             return Ok(());
         };
+        if OUR_TESTS_FULL_PROGRAM_EDITS {
+            return WriteRequest(G6, Message::Full(&full(next))).send_with(session, stopping, write);
+        }
         if wait_for_ack {
             send_difference(session, &bytes, stopping)
         } else {
