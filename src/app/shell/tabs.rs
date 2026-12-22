@@ -3,6 +3,7 @@ use super::{FileDialogs, PickRequest, Picker, PickerAction, egui};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::task::Poll;
+use std::time::{Duration, Instant};
 use variax_workbench::{HistoryAction, firmware_notice::FirmwareNotice, session_log::Operation};
 
 pub(super) struct EditorDefaults {
@@ -449,16 +450,10 @@ pub(super) enum Connection {
     Disconnected,
 }
 
-pub(super) const RECONNECTED_WITH_EDITS: &str =
-    "Reconnected. Your unsaved edits are kept; nothing was sent.";
-pub(super) const PODXT_RECONNECTED_WITH_EDITS: &str =
-    "Reconnected. Unsaved edits are kept; see the playing tone read status.";
-
 pub(super) struct DeviceTab {
     pub device: DetectedDevice,
     pub connection: Connection,
     disconnected_at: Option<u64>,
-    pub reconnected_with_edits: bool,
     reused_session_library: bool,
     pub(super) trace: Option<variax_workbench::session_log::Operation>,
     #[cfg(feature = "usb")]
@@ -466,16 +461,11 @@ pub(super) struct DeviceTab {
 }
 
 impl DeviceTab {
-    fn present(
-        device: DetectedDevice,
-        reconnected_with_edits: bool,
-        reused_session_library: bool,
-    ) -> Self {
+    fn present(device: DetectedDevice, reused_session_library: bool) -> Self {
         Self {
             device,
             connection: Connection::Present,
             disconnected_at: None,
-            reconnected_with_edits,
             reused_session_library,
             trace: None,
             #[cfg(feature = "usb")]
@@ -541,9 +531,14 @@ pub(super) struct TabEntry {
     pub editor: Box<dyn FamilyTab>,
     session_library: Option<(DeviceKey, &'static str)>,
     session_library_model: Option<&'static str>,
-    guitar_loss_seen: bool,
+    guitar_loss: Option<GuitarLoss>,
     pub closing: bool,
     pub close_started: Option<std::time::Instant>,
+}
+
+enum GuitarLoss {
+    Follow(Instant),
+    Inventory,
 }
 
 impl TabEntry {
@@ -597,7 +592,7 @@ impl TabEntry {
     }
 
     pub fn guitar_library_reuse_is_confirmed(&self, device: &DetectedDevice) -> bool {
-        !self.guitar_loss_seen
+        self.guitar_loss.is_none()
             && device.key.podxt_upstream().is_some()
             && self.session_library_model == Some(device.model)
             && self
@@ -608,11 +603,29 @@ impl TabEntry {
     }
 
     pub fn notice_guitar_loss(&mut self) {
-        self.guitar_loss_seen = true;
+        self.guitar_loss
+            .get_or_insert(GuitarLoss::Follow(Instant::now()));
+    }
+
+    fn reconcile_guitar_loss(&mut self, upstream_observed: bool) {
+        // Follow can lose its USB transport before the next presence scan.
+        // A host detach within the next scan window accounts for that loss.
+        if !upstream_observed
+            && matches!(self.guitar_loss, Some(GuitarLoss::Follow(when)) if when.elapsed() <= Duration::from_secs(2))
+        {
+            self.guitar_loss = None;
+        } else if upstream_observed {
+            self.guitar_loss.get_or_insert(GuitarLoss::Inventory);
+        }
+    }
+
+    #[cfg(all(test, feature = "usb", target_os = "linux"))]
+    pub fn age_guitar_loss_for_test(&mut self) {
+        self.guitar_loss = Some(GuitarLoss::Follow(Instant::now() - Duration::from_secs(3)));
     }
 
     pub fn guitar_library_checked(&mut self) {
-        self.guitar_loss_seen = false;
+        self.guitar_loss = None;
     }
 
     fn observe_library_identity(&mut self, device: &DetectedDevice) {
@@ -689,7 +702,7 @@ impl Tabs {
             editor,
             session_library: None,
             session_library_model: None,
-            guitar_loss_seen: false,
+            guitar_loss: None,
             closing: false,
             close_started: None,
         });
@@ -723,7 +736,7 @@ impl Tabs {
                 self.dismissed.remove(key);
             }
             let reuse = entry.reuses_library(&device);
-            entry.device = Some(DeviceTab::present(device, false, reuse));
+            entry.device = Some(DeviceTab::present(device, reuse));
             let id = entry.id;
             self.entries.push(entry);
             self.active = Some(id);
@@ -739,7 +752,7 @@ impl Tabs {
             self.dismissed.remove(key);
         }
         let entry = self.entries.last_mut().expect("the device tab just opened");
-        entry.device = Some(DeviceTab::present(device, false, false));
+        entry.device = Some(DeviceTab::present(device, false));
         Ok((id, true))
     }
 
@@ -827,19 +840,22 @@ impl Tabs {
             .retain(|key, entry| remaining.contains_key(key) || entry.session_library.is_some());
         let observed_keys: BTreeSet<_> = remaining.keys().cloned().collect();
         for (key, entry) in &mut self.parked {
-            if key.family_id == "variax"
-                && !observed_keys.contains(key)
-                && key
-                    .podxt_upstream()
-                    .is_some_and(|upstream| observed_keys.contains(&upstream))
+            if !observed_keys.contains(key)
+                && let Some(upstream) = key.podxt_upstream()
             {
-                entry.guitar_loss_seen = true;
+                entry.reconcile_guitar_loss(observed_keys.contains(&upstream));
             }
         }
         for entry in &mut self.entries {
-            let Some(device) = &mut entry.device else {
+            let Some(device) = &entry.device else {
                 continue;
             };
+            if !observed_keys.contains(&device.device.key)
+                && let Some(upstream) = device.device.key.podxt_upstream()
+            {
+                entry.reconcile_guitar_loss(observed_keys.contains(&upstream));
+            }
+            let device = entry.device.as_mut().expect("device tab");
             if device.connection == Connection::Disconnected {
                 continue;
             }
@@ -861,22 +877,12 @@ impl Tabs {
                     device.reused_session_library = false;
                 }
             } else {
-                if device.device.key.family_id == "variax"
-                    && device
-                        .device
-                        .key
-                        .podxt_upstream()
-                        .is_some_and(|upstream| observed_keys.contains(&upstream))
-                {
-                    entry.guitar_loss_seen = true;
-                }
                 // Keep the editor instance, including any uncommitted input the
                 // family keeps outside its applied dirty state.
                 self.disconnect_sequence += 1;
                 device.connection = Connection::Disconnected;
                 device.trace = None;
                 device.disconnected_at = Some(self.disconnect_sequence);
-                device.reconnected_with_edits = false;
                 device.reused_session_library = false;
             }
         }
@@ -900,7 +906,7 @@ impl Tabs {
                         .parked
                         .remove(&previous)
                         .expect("matched parked editor");
-                    entry.device = Some(DeviceTab::present(device, false, true));
+                    entry.device = Some(DeviceTab::present(device, true));
                     self.entries.push(entry);
                     continue;
                 }
@@ -930,17 +936,18 @@ impl Tabs {
                 })
                 .max_by_key(|(priority, _)| *priority);
             if let Some((_, entry)) = recent {
-                let with_edits = match device.support {
-                    DeviceSupport::Verified(_) | DeviceSupport::FileEditingOnly => {
-                        entry.editor.dirty()
-                    }
-                    DeviceSupport::UnverifiedGuitarFirmware(_) => false,
-                    // Keep the old tab offline while an automatic identity is pending.
-                    _ => continue,
-                };
+                // Keep the old tab offline while an automatic identity is pending.
+                if !matches!(
+                    device.support,
+                    DeviceSupport::Verified(_)
+                        | DeviceSupport::FileEditingOnly
+                        | DeviceSupport::UnverifiedGuitarFirmware(_)
+                ) {
+                    continue;
+                }
                 entry.observe_library_identity(&device);
                 let reuse = entry.reuses_library(&device);
-                entry.device = Some(DeviceTab::present(device, with_edits, reuse));
+                entry.device = Some(DeviceTab::present(device, reuse));
                 continue;
             }
             let active = self.active;

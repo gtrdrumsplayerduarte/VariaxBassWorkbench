@@ -787,14 +787,13 @@ fn dirty_disconnect_keeps_the_editor_until_the_user_closes_it() {
     assert_eq!(tabs[0].1, guitar);
     assert_eq!(tabs[0].2.connection, Connection::Present);
     assert_eq!(app.tabs.active, Some(guitar));
-    assert!(tabs[0].2.reconnected_with_edits);
     assert_eq!(
         app.variax().document.as_ref().unwrap().preset().name(),
         "Unsaved guitar"
     );
-    assert!(has_label(
+    assert!(!has_label(
         &frame(&ctx, &mut app, vec![]).shapes,
-        tabs::RECONNECTED_WITH_EDITS
+        "Reconnected. Your unsaved edits are kept; nothing was sent."
     ));
     assert!(app.variax().read_worker.is_none());
     assert_eq!(source.0.borrow().completed.len(), 2);
@@ -1103,7 +1102,6 @@ fn pod_notices_trigger_identity_and_duplicates_do_not_recheck() {
     assert_eq!(tabs[1].2.connection, Connection::Present);
     assert_eq!(tabs[1].2.device.key.attachment, attachment);
     assert_ne!(tabs[1].2.device.key, original);
-    assert!(tabs[1].2.reconnected_with_edits);
     assert_eq!(
         app.variax().document.as_ref().unwrap().preset().name(),
         "Unsaved model"
@@ -1808,7 +1806,6 @@ fn follow_disconnect_keeps_the_tab_and_reattaches_only_after_reconnect_identity(
     assert_eq!(tabs[1].1, guitar);
     assert_eq!(tabs[1].2.connection, Connection::Present);
     assert_ne!(tabs[1].2.device.key, old);
-    assert!(tabs[1].2.reconnected_with_edits);
     assert_eq!(
         app.variax().document.as_ref().unwrap().preset().name(),
         "Unsaved model"
@@ -2431,7 +2428,7 @@ fn connection_window_scopes_disconnect_and_reconnect_to_the_current_generation()
         tabs::DeviceEvent::GuitarDisconnected(returned_guitar),
     );
     let returned = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&returned.shapes, "Reconnected after disconnect"));
+    assert!(!has_label(&returned.shapes, "Reconnected after disconnect"));
     assert!(has_label(&returned.shapes, "Variax 300/600 Connected"));
     assert!(!has_label(&returned.shapes, "Disconnected"));
     assert_eq!(entries(&app)[1].1, guitar);
@@ -3532,7 +3529,7 @@ fn launch_splash_is_first_then_returns_to_the_movable_popup_after_reconnect() {
     let reconnected = frame(&ctx, &mut app, vec![]);
     assert!(has_label(&reconnected.shapes, "Home"));
     assert!(has_label(&reconnected.shapes, "Device connections"));
-    assert!(has_label(
+    assert!(!has_label(
         &reconnected.shapes,
         "Reconnected after disconnect"
     ));
@@ -3933,7 +3930,10 @@ fn opening_the_recovered_startup_editor_dismisses_finished_progress() {
     let recovered = frame(&ctx, &mut app, vec![]);
     assert!(app.startup_connection);
     assert!(has_label(&recovered.shapes, "Device connections"));
-    assert!(has_label(&recovered.shapes, "Reconnected after disconnect"));
+    assert!(!has_label(
+        &recovered.shapes,
+        "Reconnected after disconnect"
+    ));
     assert!(has_label(
         &recovered.shapes,
         "Earlier session library · source guitar unverified"
@@ -4515,7 +4515,7 @@ fn first_guitar_verified_after_opening_the_startup_pod_syncs_and_reuses_its_libr
     source.guitar(relay);
     tick(&ctx, &mut app);
     let returned = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&returned.shapes, "Reconnected after disconnect"));
+    assert!(!has_label(&returned.shapes, "Reconnected after disconnect"));
     assert!(has_label(
         &returned.shapes,
         "Earlier session library · source guitar unverified"
@@ -5265,9 +5265,9 @@ fn linux_watcher_downloads_once_then_reuses_the_library_on_vdi_and_usb_return() 
     source.notice(&relay, SimulatedNotice::Disconnected);
     tick(&ctx, &mut app);
     assert_eq!(entries(&app)[1].2.connection, Connection::Disconnected);
-    assert!(has_label(
+    assert!(!has_label(
         &frame(&ctx, &mut app, vec![]).shapes,
-        "Disconnected"
+        "Device connections"
     ));
 
     source.notice(&relay, SimulatedNotice::Connected);
@@ -5450,7 +5450,7 @@ fn usb_replug_preserves_follow_and_selects_the_first_delivered_guitar_notice() {
     assert!(!app.variax().is_reading());
     app.tabs.active = None;
     let reused = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&reused.shapes, "Session library reused"));
+    assert!(!has_label(&reused.shapes, "Session library reused"));
     app.tabs.active = Some(guitar_tab);
     app.connections.dismiss();
     let destination = Preset::new(4, 2).unwrap();
@@ -5473,7 +5473,7 @@ fn usb_replug_preserves_follow_and_selects_the_first_delivered_guitar_notice() {
     assert!(!app.variax().is_reading());
     app.tabs.active = None;
     let after = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&after.shapes, "Session library reused"));
+    assert!(!has_label(&after.shapes, "Session library reused"));
 }
 
 #[cfg(all(feature = "usb", target_os = "linux"))]
@@ -6015,6 +6015,7 @@ fn noticed_vdi_return_offers_the_closed_guitar_editor_after_verification() {
 
     click_sync_label(&ctx, &mut app, "Home");
     click_home_button(&ctx, &mut app, &offered, false);
+    frame(&ctx, &mut app, vec![]);
     let opened = frame(&ctx, &mut app, vec![]);
     assert_eq!(entries(&app).len(), 2);
     assert_eq!(app.tabs.active, Some(guitar_tab));
@@ -6220,6 +6221,83 @@ fn replugged_verified_session_library_reuses_the_existing_editor_without_focus_s
     assert_eq!(guitar.borrow().starts, 1);
 }
 
+#[cfg(feature = "usb")]
+#[test]
+fn mac_usb_replug_after_follow_loss_reuses_both_libraries_without_a_popup() {
+    let StartupRig {
+        ctx,
+        mut app,
+        source,
+        pod,
+        guitar,
+    } = startup_rig_with_log_and_registry(None, Some(30));
+    pod.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
+    frame(&ctx, &mut app, vec![]);
+    frame(&ctx, &mut app, vec![]);
+    guitar.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
+    frame(&ctx, &mut app, vec![]);
+    click_sync_label(&ctx, &mut app, "PODxt Live Connected");
+    app.connections.dismiss();
+    let active = app.tabs.active;
+    let (_, guitar_tab, old_guitar) = entries(&app)[1];
+    let old_guitar = old_guitar.device.key.clone();
+
+    // The owner log delivered the Follow loss before the USB inventory scan.
+    app.apply_device_event(
+        guitar_tab,
+        tabs::DeviceEvent::GuitarDisconnected(old_guitar.clone()),
+    );
+    let verify_silent = |output: egui::FullOutput| {
+        for label in [
+            "Device connections",
+            "Earlier session library · source guitar unverified",
+            "Session library reused",
+            "Reconnected after disconnect",
+        ] {
+            assert!(!has_label(&output.shapes, label), "{label}");
+        }
+    };
+    verify_silent(frame(&ctx, &mut app, vec![]));
+    source.usb(false, false);
+    tick(&ctx, &mut app);
+    verify_silent(frame(&ctx, &mut app, vec![]));
+
+    source.0.borrow_mut().registry_id = Some(31);
+    source.usb(true, false);
+    tick(&ctx, &mut app);
+    let relay = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+    assert_ne!(relay, old_guitar.attachment);
+    source.finish(relay.clone(), SimulatedGuitar::Silent);
+    app.detection.as_mut().unwrap().make_mac_identity_due();
+    tick(&ctx, &mut app);
+    assert!(entries(&app)[0].2.reuses_session_library());
+    verify_silent(frame(&ctx, &mut app, vec![]));
+
+    source.guitar(relay.clone());
+    app.detection.as_mut().unwrap().make_mac_identity_due();
+    tick(&ctx, &mut app);
+    let (_, returned_tab, device) = entries(&app)[1];
+    assert_eq!(returned_tab, guitar_tab);
+    assert!(device.reuses_session_library());
+    assert_eq!(device.device.key.attachment, relay);
+    verify_silent(frame(&ctx, &mut app, vec![]));
+
+    // Reconciliation also stays quiet when the returned route is verified again.
+    let devices = app.detection.as_mut().unwrap().simulate_mac_timed_result(
+        &relay,
+        SimulatedGuitar::Verified("3.10"),
+        registry::DEVICE_PROFILES,
+    );
+    app.reconcile_connection_inventory(&devices);
+    app.tabs
+        .reconcile_devices(devices, registry::FAMILIES, &app.defaults)
+        .unwrap();
+    verify_silent(frame(&ctx, &mut app, vec![]));
+    assert_eq!(app.tabs.active, active);
+    assert_eq!(pod.borrow().starts, 1);
+    assert_eq!(guitar.borrow().starts, 1);
+}
+
 #[test]
 fn a_different_route_keeps_the_previous_library_offline_and_downloads_fresh() {
     let StartupRig {
@@ -6394,7 +6472,7 @@ fn replacement_requires_live_verification_but_preserves_dirty_editors_and_local_
     source.guitar(new_parent.clone());
     app.refresh_guitar(&ctx, &new_parent);
     let returned = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&returned.shapes, "Reconnected after disconnect"));
+    assert!(!has_label(&returned.shapes, "Reconnected after disconnect"));
     assert!(!has_label(&returned.shapes, "Download"));
     assert_eq!(app.tabs.active, selected);
     assert_eq!(entries(&app)[0].1, pod_tab);
@@ -7501,6 +7579,8 @@ fn guitar_loss_before_host_replug_keeps_library_warning() {
         .key
         .clone();
     app.apply_device_event(guitar_tab, tabs::DeviceEvent::GuitarDisconnected(key));
+    let guitar_index = app.tabs.index(guitar_tab).unwrap();
+    app.tabs.entries[guitar_index].age_guitar_loss_for_test();
     source.usb(false, false);
     tick(&ctx, &mut app);
     source.usb(true, false);

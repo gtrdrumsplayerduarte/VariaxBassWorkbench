@@ -82,6 +82,7 @@ Linux, Variax 600 firmware 3.10 through PODxt Live firmware 3.01:
   read success, failure, staged edits and waiting for identity checks through
   repeated re-enumeration. This is not hardware verification
   ([#575](https://github.com/guirossibrum/VariaxWorkbench/issues/575)).
+- A verified PODxt USB return with its paired Variax keeps the active editor and leaves reconnect details in the session log. The shared connection window reports actionable identity, sync and prolonged disconnect errors. Offline macOS and Linux replug fixtures cover the presentation. Owner Mac retest remains pending ([#636](https://github.com/guirossibrum/VariaxWorkbench/issues/636)).
 - PODxt save-notification TRACE records correlate observer arrival and bookkeeping completion with selection, recall echoes and baseline; offline fakes cover completed, outstanding, partial and absent notices. The trace does not establish physical store completion ([#555](https://github.com/guirossibrum/VariaxWorkbench/issues/555)).
 - Session logs retain two whole session groups, protecting active writers; TRACE uses a nonblocking unbounded queue, with burst and retention fixtures in temporary folders ([#597](https://github.com/guirossibrum/VariaxWorkbench/issues/597)).
 - Workbench HD's shared fake upload flow classifies synthetic `0x71` and `0x66` responses, exercises fragmented replies and five-second waits, and feeds the existing GUI and CLI actions; no native send or hardware acceptance is claimed ([#533](https://github.com/guirossibrum/VariaxWorkbench/issues/533)).

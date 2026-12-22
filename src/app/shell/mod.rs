@@ -1290,12 +1290,6 @@ impl Workbench {
             if self.permit_close || entry.closing {
                 continue;
             }
-            if let Some(device) = &mut entry.device
-                && device.reconnected_with_edits
-                && !entry.editor.dirty()
-            {
-                device.reconnected_with_edits = false;
-            }
             if let Some(device) = &mut entry.device {
                 let trace = device
                     .trace
@@ -1527,16 +1521,6 @@ impl Workbench {
                                 if let Some(device) = &entry.device {
                                     if !variax {
                                         connection_chip(ui, &device.status());
-                                    }
-                                    if device.connection == tabs::Connection::Present
-                                        && device.reconnected_with_edits
-                                    {
-                                        let status = if device.device.key.family_id == "podxt" {
-                                            tabs::PODXT_RECONNECTED_WITH_EDITS
-                                        } else {
-                                            tabs::RECONNECTED_WITH_EDITS
-                                        };
-                                        status_line(ui, status, theme::TEXT);
                                     }
                                     if device.connection == tabs::Connection::Present {
                                         for notice in [

@@ -573,13 +573,16 @@ fn show_rows(
         ui.label(RichText::new(diagnostic).color(theme::DANGER));
     }
     let can_open_editor = startup && !connections.startup_sync_pending();
+    let recovery_popup =
+        !grouped && !startup && connections.rows.iter().any(|row| row.recovery.is_some());
     for row in connections
         .shown_rows()
         .filter(|row| !grouped || row_is_connecting(row))
+        .filter(|row| !recovery_popup || !row.recovery_succeeded())
     {
         let row_action = ui
             .push_id(row.attachment.device, |ui| {
-                device_row(ui, row, paint_artwork, startup, can_open_editor)
+                device_row(ui, row, paint_artwork, startup, can_open_editor, recovery_popup)
             })
             .inner;
         action = action.or(row_action);
@@ -624,6 +627,7 @@ fn device_row(
     paint_artwork: &mut impl FnMut(&egui::Ui, &'static str, Rect) -> bool,
     startup: bool,
     can_open_editor: bool,
+    recovery_popup: bool,
 ) -> Option<Action> {
     let mut draw = |ui: &mut egui::Ui| {
         egui::Frame::group(ui.style())
@@ -652,19 +656,19 @@ fn device_row(
                                     | Status::Complete(_)
                                     | Status::Failed(_)
                             );
-                        let title = if connected {
+                        let title = if connected && !recovery_popup {
                             format!("{} Connected", row.device.name)
                         } else {
                             row.device.name.clone()
                         };
                         ui.label(RichText::new(title).size(theme::BODY).strong());
-                        if row.reconnected
-                            && !row.reconnecting_guitar
-                            && row.status != Status::Disconnected
-                        {
-                            ui.label("Reconnected after disconnect");
-                        }
                         let action = row_status(ui, row, can_open_editor);
+                        if row.recovery.is_some_and(|recovery| recovery.alerted)
+                            && row.waiting_for_recovery_identity()
+                            && !row.recovery_error()
+                        {
+                            ui.label("Check the cable and reconnect the device to resume editing.");
+                        }
                         if !startup
                             && row.offer_guitar_editor
                             && ui.add(action_button("Open guitar editor")).clicked()
@@ -804,14 +808,18 @@ fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Act
         Status::Complete(library) => {
             let (status, label) = match library {
                 LibraryStatus::Checked => (Card::SyncComplete, "Model Sync Complete"),
-                LibraryStatus::Reused => (Card::SessionLibraryReused, "Session library reused"),
-                LibraryStatus::Reconnected => (Card::Connected, "Connected"),
+                LibraryStatus::Reused => (Card::SessionLibraryReused, ""),
+                LibraryStatus::Reconnected => (Card::Connected, ""),
                 LibraryStatus::EarlierAttachment => (
                     Card::SessionLibraryReused,
                     "Earlier session library · source guitar unverified",
                 ),
             };
-            status_label(ui, row, status, label);
+            if label.is_empty() {
+                record_card_status(ui, row, status, ui.min_rect());
+            } else {
+                status_label(ui, row, status, label);
+            }
             if *library == LibraryStatus::EarlierAttachment {
                 ui.label(
                     "To read the current guitar, choose Download from guitar… in Guitar actions.",
@@ -852,10 +860,14 @@ fn waiting(ui: &mut egui::Ui, row: &Row) -> Option<Action> {
 
 fn status_label(ui: &mut egui::Ui, row: &Row, status: Card, label: impl Into<egui::WidgetText>) {
     let label = ui.label(label);
+    record_card_status(ui, row, status, label.rect);
+}
+
+fn record_card_status(ui: &egui::Ui, row: &Row, status: Card, rect: Rect) {
     if ui.is_visible()
         && !ui.is_sizing_pass()
         && !ui.ctx().will_discard()
-        && ui.is_rect_visible(label.rect)
+        && ui.is_rect_visible(rect)
         && row.last_drawn_status.replace(Some(status)) != Some(status)
     {
         row.status_trace.connection_card(
