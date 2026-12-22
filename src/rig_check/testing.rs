@@ -790,6 +790,53 @@ mod tests {
     }
 
     #[test]
+    fn finished_report_describes_the_rig_after_stop() {
+        for (stop, final_check, expected) in [
+            (
+                StepId(0, 1),
+                Decision::Skip,
+                "no device step ran; the devices were not touched.",
+            ),
+            (
+                StepId(2, 2),
+                Decision::Skip,
+                "The final rig check (6.2) was skipped. Device steps that ran: 1.1, 2.1, 1.2. Confirm the rig by hand.",
+            ),
+            (
+                StepId(0, 1),
+                Decision::Run,
+                "no device step ran; the devices were not touched.",
+            ),
+        ] {
+            let mut person = Script::run_all();
+            person
+                .overrides
+                .extend([(stop, Decision::Stop), (RIG_GUARD, final_check)]);
+            let (run, _, _) = run_practice(
+                Faults::default(),
+                &mut person,
+                &mut NoReport,
+                RunData::default(),
+            );
+            assert!(run.finished);
+            assert_eq!(run.stopped_at, Some(stop));
+            assert_eq!(
+                run.step(RIG_GUARD).started.is_some(),
+                final_check == Decision::Run,
+            );
+            let report = crate::rig_check::report::render_plain(&run, &run.started);
+            assert!(
+                report
+                    .lines()
+                    .any(|line| line == format!("Rig state: {expected}")),
+                "{}",
+                run.rig_state
+            );
+            assert!(!report.contains("Not checked yet"));
+        }
+    }
+
+    #[test]
     fn stop_at_any_step_leaves_the_rig_at_its_start() {
         for &stop in RUN_ORDER.iter().filter(|id| **id != RIG_GUARD) {
             for during in [false, true] {

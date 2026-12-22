@@ -1715,6 +1715,28 @@ impl Wizard {
         });
     }
 
+    fn start_new_after_summary(&mut self) {
+        if let Some(log) = &self.local {
+            log.control(Control::StartNew, Disposition::Accepted);
+        }
+        let launch = self.launch.take().map(|launch| Launch {
+            dir: launch.dir,
+            legacy_dir: launch.legacy_dir,
+            requested_mode: None,
+            show_modes: true,
+            report: None,
+            preview: None,
+            selected: None,
+            error: None,
+            text: None,
+        });
+        *self = Self {
+            launch,
+            local: self.local.take(),
+            ..Self::default()
+        };
+    }
+
     fn summary(&mut self, ui: &mut egui::Ui, run: &RunRecord, report: &str, path: &str) {
         ui.label(
             RichText::new("Rig Check finished")
@@ -1781,7 +1803,8 @@ impl Wizard {
             .size(BODY)
             .color(MUTED),
         );
-        ui.horizontal(|ui| {
+        let mut start_new = false;
+        ui.horizontal_wrapped(|ui| {
             let preview = button(
                 ui,
                 if self.preview {
@@ -1827,7 +1850,12 @@ impl Wizard {
                     ui.ctx().request_repaint();
                 }
             }
+            start_new = button(ui, "Start new", !self.picker.is_open()).clicked();
         });
+        if start_new {
+            self.start_new_after_summary();
+            return;
+        }
         if let Some(saved) = &self.saved {
             ui.label(RichText::new(saved).size(BODY).color(OK));
         }

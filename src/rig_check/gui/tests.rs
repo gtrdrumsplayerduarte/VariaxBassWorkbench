@@ -1469,6 +1469,54 @@ fn startup_opens_saved_reports_without_starting_a_run() {
 }
 
 #[test]
+fn finished_start_new_returns_to_mode_choice_and_dispatches_without_a_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = App::new(
+        dir.path().into(),
+        None,
+        Some(Mode::Real),
+        move |mode, plan, _| {
+            tx.send((mode, plan.is_none())).unwrap();
+        },
+    );
+    let mut run = RunRecord::new(Mode::Practice, "2026-12-21T12:00:00Z".into());
+    run.finished = true;
+    run.rig_state = "no device step ran; the devices were not touched.".into();
+    app.wizard.mode = Some(Mode::Practice);
+    app.wizard.prompt = Some(Prompt::Done {
+        run: Box::new(run),
+        report: "Previous report".into(),
+        path: "previous.txt".into(),
+    });
+    app.wizard.progress.push(StepRecord::new(StepId(0, 1)));
+    app.wizard.preview = true;
+    app.wizard.saved = Some("Saved previous report".into());
+    app.wizard.stop.store(true, Ordering::Relaxed);
+    let (previous_tx, _previous_rx) = std::sync::mpsc::channel();
+    app.wizard.to_runner = Some(previous_tx);
+
+    let ctx = egui::Context::default();
+    click_wizard(&ctx, &mut app.wizard, "Start new");
+    assert_eq!(app.wizard.mode, None);
+    assert!(app.wizard.prompt.is_none());
+    assert!(app.wizard.progress.is_empty());
+    assert!(app.wizard.saved.is_none());
+    assert!(!app.wizard.preview);
+    assert!(!app.wizard.stop.load(Ordering::Relaxed));
+    app.start_if_ready(&ctx);
+    assert!(rx.try_recv().is_err());
+    let choices = frame(&ctx, &mut app.wizard, Vec::new());
+    assert!(choices.iter().any(|text| text == Wizard::REAL_MODE_TITLE));
+    click_wizard(&ctx, &mut app.wizard, "Practice");
+    app.start_if_ready(&ctx);
+    assert_eq!(
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),
+        (Mode::Practice, true)
+    );
+}
+
+#[test]
 fn startup_mode_frames_record_the_explicit_selection() {
     use crate::session_log::{SessionLog, Severity};
 

@@ -428,6 +428,7 @@ Connections and startup:
   ([#585](https://github.com/guirossibrum/VariaxWorkbench/issues/585)).
 
 Other:
+- A finished Rig Check reports whether any device steps ran if the final rig check was skipped. **Start new** on the finished screen returns to mode choice and starts a separate report after mode selection. Offline Practice report and headless GUI tests cover these paths ([#634](https://github.com/guirossibrum/VariaxWorkbench/issues/634)).
 
 - Rig Check catalogue 1.7 records each step's evidence source and failure
   rule. After a failed step, preset-switching and guided cards are withheld,
