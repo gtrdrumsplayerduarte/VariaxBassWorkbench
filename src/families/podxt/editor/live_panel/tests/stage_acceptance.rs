@@ -1762,30 +1762,25 @@ fn known_podxt_return_reuses_addresses_and_checks_new_generation_by_sidebar() {
     assert!(app.podxt().stage_is_current());
     assert_eq!(app.podxt().live.device_requests, requests + 2);
 
-    // A verified device on an unknown route opens its own tab. The original
-    // RAM names stay on the offline tab and are not offered by the new one.
+    // A verified same-model return through another port reuses the editor,
+    // while the new attachment still has to read its playing tone.
     presence.attached.set(false);
     app.next_detection = Instant::now();
     render_stage(&ctx, &mut app, vec![]);
+    let mut read = recall_source(target, &actual_b);
+    read.extend([recall_packs(), recall_channel(target)]);
+    expect_action(&steps, None, read, || Ok(()));
     presence.replacement_port.set(true);
     presence.attached.set(true);
     app.next_detection = Instant::now();
     render_stage(&ctx, &mut app, vec![]);
-    let unknown = app
-        .tabs
-        .entries
-        .iter()
-        .find(|entry| {
-            entry
-                .device
-                .as_ref()
-                .is_some_and(|tab| tab.device.key.attachment.path == "8-3")
-        })
-        .expect("verified replacement gets its own tab")
-        .id;
-    app.tabs.active = Some(unknown);
-    let visible = stage_frame(&ctx, &mut app);
-    assert!(!visible.contains("Saved 2B"), "{visible}");
+    finish_action(&ctx, &mut app, &steps);
+    assert_eq!(app.tabs.active, Some(id));
+    assert_eq!(
+        app.podxt().live.device.as_ref().unwrap().attachment.path,
+        "8-3"
+    );
+    assert_eq!(app.podxt().live.device_requests, requests + 3);
 }
 
 type RecallSteps = Arc<Mutex<VecDeque<super::super::edit::tests::ScriptedAction>>>;

@@ -449,16 +449,10 @@ pub(super) enum Connection {
     Disconnected,
 }
 
-pub(super) const RECONNECTED_WITH_EDITS: &str =
-    "Reconnected. Your unsaved edits are kept; nothing was sent.";
-pub(super) const PODXT_RECONNECTED_WITH_EDITS: &str =
-    "Reconnected. Unsaved edits are kept; see the playing tone read status.";
-
 pub(super) struct DeviceTab {
     pub device: DetectedDevice,
     pub connection: Connection,
     disconnected_at: Option<u64>,
-    pub reconnected_with_edits: bool,
     reused_session_library: bool,
     pub(super) trace: Option<variax_workbench::session_log::Operation>,
     #[cfg(feature = "usb")]
@@ -466,16 +460,11 @@ pub(super) struct DeviceTab {
 }
 
 impl DeviceTab {
-    fn present(
-        device: DetectedDevice,
-        reconnected_with_edits: bool,
-        reused_session_library: bool,
-    ) -> Self {
+    fn present(device: DetectedDevice, reused_session_library: bool) -> Self {
         Self {
             device,
             connection: Connection::Present,
             disconnected_at: None,
-            reconnected_with_edits,
             reused_session_library,
             trace: None,
             #[cfg(feature = "usb")]
@@ -540,10 +529,16 @@ pub(super) struct TabEntry {
     pub device: Option<DeviceTab>,
     pub editor: Box<dyn FamilyTab>,
     session_library: Option<(DeviceKey, &'static str)>,
-    session_library_model: Option<&'static str>,
-    guitar_loss_seen: bool,
     pub closing: bool,
     pub close_started: Option<std::time::Instant>,
+}
+
+/// Session continuity requires freshly verified model identity. The caller
+/// still uses the exact returned attachment for every live operation.
+pub(super) fn same_session_model(family: &str, model: &str, current: &DetectedDevice) -> bool {
+    current.key.family_id == family
+        && current.model == model
+        && matches!(current.support, DeviceSupport::Verified(_))
 }
 
 impl TabEntry {
@@ -555,10 +550,9 @@ impl TabEntry {
         if let Some(device) = self.device.as_ref()
             && (device.device.key.family_id != "variax" || self.editor.has_session_library())
             && device.connection == Connection::Present
-            && let DeviceSupport::Verified(firmware) = device.device.support
+            && matches!(device.device.support, DeviceSupport::Verified(_))
         {
-            self.session_library = Some((device.device.key.clone(), firmware));
-            self.session_library_model = Some(device.device.model);
+            self.session_library = Some((device.device.key.clone(), device.device.model));
         }
     }
 
@@ -567,61 +561,7 @@ impl TabEntry {
             && self
                 .session_library
                 .as_ref()
-                .is_some_and(|(key, firmware)| {
-                    key.same_session_route(&device.key)
-                        && device.support == DeviceSupport::Verified(firmware)
-                })
-    }
-
-    /// The caption requires an earlier checked download and a different,
-    /// currently verified attachment on the same route. Files are never proof.
-    pub fn reuses_guitar_library(&self, device: &DetectedDevice) -> bool {
-        self.session_library
-            .as_ref()
-            .is_some_and(|(key, _)| key != &device.key)
-            && self.reuses_library(device)
-    }
-
-    /// The owner's reconnect rule requires the same still-attached host plus
-    /// matching model and firmware; a matching bank name is not identity.
-    pub fn same_guitar_identity(&self, device: &DetectedDevice) -> bool {
-        let Some((previous, firmware)) = &self.session_library else {
-            return false;
-        };
-        previous.family_id == "variax"
-            && device.key.family_id == "variax"
-            && previous.podxt_upstream().is_some()
-            && previous.podxt_upstream() == device.key.podxt_upstream()
-            && self.session_library_model == Some(device.model)
-            && device.support == DeviceSupport::Verified(firmware)
-    }
-
-    pub fn guitar_library_reuse_is_confirmed(&self, device: &DetectedDevice) -> bool {
-        !self.guitar_loss_seen
-            && device.key.podxt_upstream().is_some()
-            && self.session_library_model == Some(device.model)
-            && self
-                .session_library
-                .as_ref()
-                .is_some_and(|(key, _)| key.attachment != device.key.attachment)
-            && self.reuses_guitar_library(device)
-    }
-
-    pub fn notice_guitar_loss(&mut self) {
-        self.guitar_loss_seen = true;
-    }
-
-    pub fn guitar_library_checked(&mut self) {
-        self.guitar_loss_seen = false;
-    }
-
-    fn observe_library_identity(&mut self, device: &DetectedDevice) {
-        if device.pod_warning.is_some()
-            || matches!(device.support, DeviceSupport::UnverifiedGuitarFirmware(_))
-        {
-            // Conflicting identity evidence makes the earlier library history.
-            self.session_library = None;
-        }
+                .is_some_and(|(key, model)| same_session_model(key.family_id, model, device))
     }
 
     pub fn title(&self) -> String {
@@ -688,8 +628,6 @@ impl Tabs {
             device: None,
             editor,
             session_library: None,
-            session_library_model: None,
-            guitar_loss_seen: false,
             closing: false,
             close_started: None,
         });
@@ -723,7 +661,7 @@ impl Tabs {
                 self.dismissed.remove(key);
             }
             let reuse = entry.reuses_library(&device);
-            entry.device = Some(DeviceTab::present(device, false, reuse));
+            entry.device = Some(DeviceTab::present(device, reuse));
             let id = entry.id;
             self.entries.push(entry);
             self.active = Some(id);
@@ -739,7 +677,7 @@ impl Tabs {
             self.dismissed.remove(key);
         }
         let entry = self.entries.last_mut().expect("the device tab just opened");
-        entry.device = Some(DeviceTab::present(device, false, false));
+        entry.device = Some(DeviceTab::present(device, false));
         Ok((id, true))
     }
 
@@ -825,17 +763,6 @@ impl Tabs {
         });
         self.parked
             .retain(|key, entry| remaining.contains_key(key) || entry.session_library.is_some());
-        let observed_keys: BTreeSet<_> = remaining.keys().cloned().collect();
-        for (key, entry) in &mut self.parked {
-            if key.family_id == "variax"
-                && !observed_keys.contains(key)
-                && key
-                    .podxt_upstream()
-                    .is_some_and(|upstream| observed_keys.contains(&upstream))
-            {
-                entry.guitar_loss_seen = true;
-            }
-        }
         for entry in &mut self.entries {
             let Some(device) = &mut entry.device else {
                 continue;
@@ -843,7 +770,13 @@ impl Tabs {
             if device.connection == Connection::Disconnected {
                 continue;
             }
-            if let Some(present) = remaining.remove(&device.device.key) {
+            if remaining.get(&device.device.key).is_some_and(|present| {
+                !matches!(present.support, DeviceSupport::Verified(_))
+                    || present.model == device.device.model
+            }) {
+                let present = remaining
+                    .remove(&device.device.key)
+                    .expect("matched device key");
                 if device.connection != Connection::Present
                     || device.device.support != present.support
                 {
@@ -857,62 +790,45 @@ impl Tabs {
                         DeviceSupport::UnverifiedGuitarFirmware(_)
                     )
                 {
-                    entry.session_library = None;
                     device.reused_session_library = false;
                 }
             } else {
-                if device.device.key.family_id == "variax"
-                    && device
-                        .device
-                        .key
-                        .podxt_upstream()
-                        .is_some_and(|upstream| observed_keys.contains(&upstream))
-                {
-                    entry.guitar_loss_seen = true;
-                }
                 // Keep the editor instance, including any uncommitted input the
                 // family keeps outside its applied dirty state.
                 self.disconnect_sequence += 1;
                 device.connection = Connection::Disconnected;
                 device.trace = None;
                 device.disconnected_at = Some(self.disconnect_sequence);
-                device.reconnected_with_edits = false;
                 device.reused_session_library = false;
             }
         }
         for (key, device) in remaining {
-            if let Some(previous) = self.dismissed_key(&key).cloned() {
-                if previous != key
-                    && let Some(entry) = self.parked.get_mut(&previous)
-                {
-                    entry.observe_library_identity(&device);
-                }
+            if self.dismissed_key(&key).is_some() {
                 continue;
             }
-            // A verified return on a new USB attachment can recover a parked RAM library.
-            let parked = self.parked.iter().find_map(|(previous, entry)| {
-                (previous != &key && previous.same_session_route(&key))
-                    .then_some((previous.clone(), entry.reuses_library(&device)))
-            });
-            if let Some((previous, reuse)) = parked {
-                if reuse {
-                    let mut entry = self
-                        .parked
-                        .remove(&previous)
-                        .expect("matched parked editor");
-                    entry.device = Some(DeviceTab::present(device, false, true));
-                    self.entries.push(entry);
-                    continue;
-                }
-                if matches!(
-                    device.support,
-                    DeviceSupport::IdentityPending | DeviceSupport::PresenceUncertain
-                ) {
-                    continue;
-                }
-                if let Some(entry) = self.parked.get_mut(&previous) {
-                    entry.observe_library_identity(&device);
-                }
+            if !matches!(device.support, DeviceSupport::Verified(_))
+                && self
+                    .parked
+                    .keys()
+                    .any(|previous| previous.same_session_route(&key))
+            {
+                continue;
+            }
+            // A same-model return can recover a parked RAM library on a new route.
+            let parked = self
+                .parked
+                .iter()
+                .filter(|(_, entry)| entry.reuses_library(&device))
+                .max_by_key(|(previous, _)| previous.same_session_route(&key))
+                .map(|(previous, _)| previous.clone());
+            if let Some(previous) = parked {
+                let mut entry = self
+                    .parked
+                    .remove(&previous)
+                    .expect("matched parked editor");
+                entry.device = Some(DeviceTab::present(device, true));
+                self.entries.push(entry);
+                continue;
             }
             let recent = self
                 .entries
@@ -923,24 +839,37 @@ impl Tabs {
                         return None;
                     }
                     let same_route = previous.device.key.same_session_route(&key);
-                    if !same_route && entry.has_session_library() {
+                    let same_model = same_session_model(
+                        previous.device.key.family_id,
+                        previous.device.model,
+                        &device,
+                    );
+                    let verifying = matches!(
+                        device.support,
+                        DeviceSupport::IdentityPending
+                            | DeviceSupport::PresenceUncertain
+                            | DeviceSupport::Refreshing(_)
+                    );
+                    let unavailable_on_previous_route =
+                        same_route && !matches!(device.support, DeviceSupport::Verified(_));
+                    if !same_model && !verifying && !unavailable_on_previous_route {
                         return None;
                     }
                     Some(((same_route, previous.disconnected_at?), entry))
                 })
                 .max_by_key(|(priority, _)| *priority);
             if let Some((_, entry)) = recent {
-                let with_edits = match device.support {
-                    DeviceSupport::Verified(_) | DeviceSupport::FileEditingOnly => {
-                        entry.editor.dirty()
-                    }
-                    DeviceSupport::UnverifiedGuitarFirmware(_) => false,
-                    // Keep the old tab offline while an automatic identity is pending.
-                    _ => continue,
-                };
-                entry.observe_library_identity(&device);
+                // Keep the old tab offline while an automatic identity is pending.
+                if !matches!(
+                    device.support,
+                    DeviceSupport::Verified(_)
+                        | DeviceSupport::FileEditingOnly
+                        | DeviceSupport::UnverifiedGuitarFirmware(_)
+                ) {
+                    continue;
+                }
                 let reuse = entry.reuses_library(&device);
-                entry.device = Some(DeviceTab::present(device, with_edits, reuse));
+                entry.device = Some(DeviceTab::present(device, reuse));
                 continue;
             }
             let active = self.active;

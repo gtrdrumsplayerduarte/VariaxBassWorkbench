@@ -16,6 +16,9 @@ pub use view::{
 #[cfg(test)]
 mod tests;
 
+const RECONNECT_PRESENTATION: Duration = Duration::from_millis(250);
+const RECONNECT_GRACE: Duration = Duration::from_secs(15);
+
 pub const COMPLETE_PAUSE: Duration = Duration::from_millis(1400);
 
 /// Stable logical row ID and a strictly increasing generation for that row.
@@ -97,19 +100,98 @@ enum LibraryStatus {
     EarlierAttachment,
 }
 
+/// Shared reconnect presentation for the window, Home cards, and editor footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReconnectStatus {
+    Disconnected,
+    Reconnecting,
+    Connected,
+    NeedsAttention,
+}
+
+impl ReconnectStatus {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Disconnected => "Disconnected",
+            Self::Reconnecting => "Reconnecting…",
+            Self::Connected => "Connected",
+            Self::NeedsAttention => "Connection needs attention",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Recovery {
+    deadline: Instant,
+    alerted: bool,
+    connected_at: Option<Instant>,
+    show_connected: bool,
+}
+
+impl Recovery {
+    fn new() -> Self {
+        Self {
+            deadline: Instant::now() + RECONNECT_GRACE,
+            alerted: false,
+            connected_at: None,
+            show_connected: false,
+        }
+    }
+}
+
 struct Row {
     attachment: Attachment,
     device: Device,
     status: Status,
     presence_uncertain: bool,
     wait_reason: Option<&'static str>,
-    reconnected: bool,
-    reconnecting_guitar: bool,
+    recovery: Option<Recovery>,
     offer_guitar_editor: bool,
     offer_identity_retry: bool,
     shown: bool,
     status_trace: Operation,
     last_drawn_status: Cell<Option<ConnectionCardState>>,
+}
+
+impl Row {
+    fn reconnect_status(&self) -> Option<ReconnectStatus> {
+        let recovery = self.recovery?;
+        Some(
+            if self.recovery_error() || (recovery.alerted && self.waiting_for_recovery_identity()) {
+                ReconnectStatus::NeedsAttention
+            } else if self.status == Status::Disconnected {
+                ReconnectStatus::Disconnected
+            } else if self.recovery_succeeded() {
+                ReconnectStatus::Connected
+            } else {
+                ReconnectStatus::Reconnecting
+            },
+        )
+    }
+
+    fn recovery_succeeded(&self) -> bool {
+        !self.presence_uncertain
+            && matches!(self.status, Status::Complete(library) if library != LibraryStatus::EarlierAttachment)
+    }
+
+    fn waiting_for_recovery_identity(&self) -> bool {
+        self.presence_uncertain
+            || matches!(
+                self.status,
+                Status::Disconnected | Status::Checking | Status::Starting
+            )
+    }
+
+    fn recovery_error(&self) -> bool {
+        matches!(
+            self.status,
+            Status::Complete(LibraryStatus::EarlierAttachment)
+                | Status::Failed(_)
+                | Status::Unverified(_)
+                | Status::UnverifiedFirmware(_)
+                | Status::IdentityBusy
+        )
+    }
 }
 
 #[derive(Default)]
@@ -174,16 +256,17 @@ impl Connections {
             // window for a disconnect the caller did not report.
             self.mark_disconnected(index);
         }
+        let recovery = existing
+            .and_then(|index| self.rows[index].recovery)
+            .map(|_| Recovery::new());
         self.open();
-        let reconnecting_guitar = existing.is_some() && device.upstream.is_some();
         let row = Row {
             attachment,
             device,
             status: Status::Checking,
             presence_uncertain: false,
             wait_reason: None,
-            reconnected: existing.is_some(),
-            reconnecting_guitar,
+            recovery,
             offer_guitar_editor: false,
             offer_identity_retry: false,
             shown: true,
@@ -198,54 +281,41 @@ impl Connections {
         self.close_at = None;
     }
 
+    /// Remove a provisional row once verification identifies a returning session.
+    pub fn retire(&mut self, attachment: Attachment) {
+        self.rows.retain(|row| row.attachment != attachment);
+    }
+
     /// Suspend presentation of verified actions while a current attachment's
     /// availability is uncertain. Keep its library result and generation.
     pub fn presence_uncertain(&mut self, attachment: Attachment) {
         if let Some(row) = self.row_mut(attachment) {
-            if row.device.upstream.is_some() && matches!(row.status, Status::Complete(_)) {
-                row.reconnecting_guitar = true;
-            }
             row.presence_uncertain = true;
             self.close_at = None;
         }
     }
 
-    pub fn guitar_reconnecting(&mut self, attachment: Attachment) {
-        if let Some(row) = self.row_mut(attachment) {
-            row.reconnecting_guitar = true;
-        }
-    }
-
-    pub fn guitar_reconnect_not_confirmed(&mut self, attachment: Attachment) {
-        if let Some(row) = self.row_mut(attachment) {
-            row.reconnecting_guitar = false;
-        }
+    pub fn reconnect_status(&self, attachment: Attachment) -> Option<ReconnectStatus> {
+        self.rows
+            .iter()
+            .find(|row| row.attachment == attachment)?
+            .reconnect_status()
     }
 
     pub fn guitar_reconnect_failed(&mut self, attachment: Attachment, reason: String) {
         if let Some(row) = self.row_mut(attachment) {
-            row.reconnecting_guitar = false;
             row.status = Status::Failed(reason);
             row.wait_reason = None;
-            self.hidden = false;
+            self.open();
         }
     }
 
     pub fn same_guitar_reconnected(&mut self, attachment: Attachment) {
         if let Some(row) = self.row_mut(attachment) {
-            row.reconnecting_guitar = false;
-            row.reconnected = false;
             row.presence_uncertain = false;
             row.status = Status::Complete(LibraryStatus::Reconnected);
             row.wait_reason = None;
             self.completed_read |= self.visible;
-        }
-        if self.shown_rows().all(|row| {
-            !row.presence_uncertain
-                && matches!(row.status, Status::Complete(_) | Status::Unsupported)
-        }) {
-            self.manual_close = false;
-            self.close_at = None;
         }
     }
 
@@ -352,7 +422,7 @@ impl Connections {
         {
             row.wait_reason = None;
             row.status = Status::Failed(reason);
-            self.hidden = false;
+            self.open();
         }
     }
 
@@ -363,8 +433,13 @@ impl Connections {
 
     /// Preserve the session library after a verified return on a new attachment.
     pub fn library_retained(&mut self, attachment: Attachment) {
-        self.guitar_reconnect_not_confirmed(attachment);
         self.checked_library(attachment, LibraryStatus::EarlierAttachment);
+        if self
+            .row_mut(attachment)
+            .is_some_and(|row| row.status == Status::Complete(LibraryStatus::EarlierAttachment))
+        {
+            self.open();
+        }
     }
 
     /// Show a checked fetch on the current attachment that finished in the editor.
@@ -499,7 +574,7 @@ impl Connections {
         };
         self.completed_read |= self.visible && succeeded;
         if !succeeded {
-            self.hidden = false;
+            self.open();
         }
     }
 
@@ -544,8 +619,7 @@ impl Connections {
         }
     }
 
-    /// Report the loss of a current attachment and reopen the connection
-    /// window for acknowledgement if it was already dismissed.
+    /// Show a checked session's loss and begin its shared reconnect presentation.
     pub fn disconnected(&mut self, attachment: Attachment) {
         let Some(index) = self
             .rows
@@ -554,9 +628,19 @@ impl Connections {
         else {
             return;
         };
-        // Open while the newly affected rows are still eligible to be shown.
+        let row = &self.rows[index];
+        let reconnecting = row.recovery.is_some() || row.recovery_succeeded();
         self.open();
         self.mark_disconnected(index);
+        if reconnecting {
+            let recovery = Recovery::new();
+            for row in &mut self.rows {
+                if row.attachment == attachment || row.device.upstream == Some(attachment) {
+                    row.recovery = Some(recovery);
+                    row.shown = true;
+                }
+            }
+        }
     }
 
     fn mark_disconnected(&mut self, index: usize) {
@@ -572,9 +656,82 @@ impl Connections {
         self.close_at = None;
     }
 
+    fn advance_recovery(&mut self, now: Instant) -> Option<Duration> {
+        let mut wake_in = None;
+        let mut alert = false;
+        for row in &mut self.rows {
+            let succeeded = row.recovery_succeeded();
+            let actionable = row.recovery_error();
+            let waiting_for_identity = row.waiting_for_recovery_identity();
+            let Some(recovery) = &mut row.recovery else {
+                continue;
+            };
+            if succeeded {
+                let at = *recovery
+                    .connected_at
+                    .get_or_insert(now + RECONNECT_PRESENTATION);
+                recovery.show_connected = now >= at;
+                if !recovery.show_connected {
+                    let remaining = at - now;
+                    wake_in = Some(wake_in.map_or(remaining, |next: Duration| next.min(remaining)));
+                }
+                continue;
+            }
+            recovery.connected_at = None;
+            recovery.show_connected = false;
+            if recovery.alerted {
+                continue;
+            }
+            if actionable || (waiting_for_identity && now >= recovery.deadline) {
+                recovery.alerted = true;
+                alert = true;
+            } else if waiting_for_identity {
+                let remaining = recovery.deadline - now;
+                wake_in = Some(wake_in.map_or(remaining, |next: Duration| next.min(remaining)));
+            }
+        }
+        if alert {
+            self.open();
+            for row in &mut self.rows {
+                row.shown |= row.recovery.is_some_and(|recovery| recovery.alerted);
+            }
+        }
+
+        let complete = self.detection == Detection::Complete
+            && self.diagnostics.is_empty()
+            && self
+                .rows
+                .iter()
+                .filter(|row| row.shown || row.recovery.is_some())
+                .all(|row| {
+                    !row.offer_guitar_editor
+                        && (row.recovery.map_or_else(
+                            || row.recovery_succeeded() || row.status == Status::Unsupported,
+                            |recovery| recovery.show_connected,
+                        ))
+                });
+        if !complete {
+            self.close_at = None;
+            return wake_in;
+        }
+
+        let deadline = *self.close_at.get_or_insert(now + COMPLETE_PAUSE);
+        if self.visible && now < deadline {
+            return Some(deadline - now);
+        }
+        for row in &mut self.rows {
+            row.recovery = None;
+        }
+        self.dismiss();
+        None
+    }
+
     /// Run after applying all queued events for the current frame. Reevaluate
     /// every time, including the frame in which the deadline expires.
     fn advance(&mut self, now: Instant) -> Option<Duration> {
+        if self.rows.iter().any(|row| row.recovery.is_some()) {
+            return self.advance_recovery(now);
+        }
         if !self.visible
             || self.manual_close
             || self.detection != Detection::Complete
@@ -632,7 +789,7 @@ impl Connections {
             | Status::Consent(_)
             | Status::Waiting
             | Status::Reading { .. } => true,
-            Status::Complete(_) => row.presence_uncertain || row.reconnecting_guitar,
+            Status::Complete(_) => row.presence_uncertain,
             _ => row.presence_uncertain,
         })
     }

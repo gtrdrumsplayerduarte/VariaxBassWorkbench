@@ -164,7 +164,7 @@ fn arrival_at_the_close_deadline_starts_a_new_completion_interval() {
 }
 
 #[test]
-fn disconnect_at_the_close_deadline_is_sticky_through_quick_replug() {
+fn disconnect_at_the_close_deadline_dismisses_after_quick_replug() {
     let mut connections = Connections::default();
     connections.detection(Detection::Complete);
     connections.arrived(POD, pod());
@@ -174,7 +174,7 @@ fn disconnect_at_the_close_deadline_is_sticky_through_quick_replug() {
     let now = Instant::now();
     connections.advance(now);
     connections.disconnected(POD);
-    assert_eq!(connections.advance(now + COMPLETE_PAUSE), None);
+    assert!(connections.advance(now + COMPLETE_PAUSE).is_some());
     assert_eq!(status(&connections, POD), &Status::Disconnected);
     assert!(connections.visible);
 
@@ -195,9 +195,13 @@ fn disconnect_at_the_close_deadline_is_sticky_through_quick_replug() {
         Status::Reading { done: 0, .. }
     ));
     connections.finished(read, Ok(()));
-    assert_eq!(connections.advance(now + COMPLETE_PAUSE * 2), None);
+    let returned_at = now + COMPLETE_PAUSE * 2;
+    connections.advance(returned_at);
+    connections.advance(returned_at + RECONNECT_PRESENTATION);
     assert!(connections.visible);
-    assert!(connections.rows[0].reconnected);
+    connections.advance(returned_at + RECONNECT_PRESENTATION + COMPLETE_PAUSE);
+    assert!(!connections.visible);
+    assert_eq!(connections.rows[0].attachment, replug);
 
     connections.dismiss();
     connections.detection(Detection::Complete);
@@ -205,7 +209,8 @@ fn disconnect_at_the_close_deadline_is_sticky_through_quick_replug() {
     assert!(!connections.visible);
     connections.disconnected(replug);
     assert!(connections.visible);
-    assert!(connections.manual_close);
+    connections.advance(Instant::now() + RECONNECT_GRACE);
+    assert!(connections.visible);
     connections.dismiss();
     let after_dismissal = Attachment {
         generation: 3,
@@ -554,6 +559,8 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
     screen.connections.library_already_checked(GUITAR);
     screen.connections.dismiss();
     screen.connections.disconnected(GUITAR);
+    screen.draw(vec![]);
+    text_shape(&screen.draw(vec![]), ReconnectStatus::Disconnected.label());
     let returned = Attachment {
         generation: GUITAR.generation + 1,
         ..GUITAR
@@ -561,7 +568,7 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
     screen.connections.arrived(returned, guitar(Some(POD)));
     screen.draw(vec![]);
     let waiting = screen.draw(vec![]);
-    text_shape(&waiting, "Guitar reconnecting…");
+    text_shape(&waiting, ReconnectStatus::Reconnecting.label());
     assert!(
         !waiting
             .shapes
@@ -574,7 +581,10 @@ fn same_guitar_reconnect_is_calm_and_auto_dismisses_after_verification() {
         .connections
         .verified(returned, Verification::Verified);
     screen.connections.same_guitar_reconnected(returned);
+    screen.draw(vec![]);
+    screen.now += RECONNECT_PRESENTATION;
     let connected = screen.draw(vec![]);
+    text_shape(&connected, ReconnectStatus::Connected.label());
     assert!(
         !connected
             .shapes
@@ -661,8 +671,13 @@ fn later_disconnect_reopens_dismissed_window_with_linked_loss() {
 
         screen.connections.disconnected(POD);
         assert!(screen.connections.visible);
-        assert!(screen.connections.manual_close);
+        screen.now = Instant::now() + RECONNECT_GRACE;
         let output = screen.draw(vec![]);
+        assert!(screen.connections.visible);
+        text_shape(
+            &output,
+            "Check the cable and reconnect the device to resume editing.",
+        );
         text_shape(&output, "PODxt Live");
         text_shape(&output, "Variax 300/600");
         text_shape(&output, "Disconnected");
@@ -691,10 +706,24 @@ fn later_disconnect_reopens_dismissed_window_with_linked_loss() {
         screen.connections.verified(replug, Verification::Verified);
         let read = started(&mut screen.connections, replug, 299);
         screen.connections.finished(read, Ok(()));
-        let output = screen.draw(vec![]);
-        text_shape(&output, "Reconnected after disconnect");
-        text_shape(&output, "Model Sync Complete");
-        assert_eq!(screen.connections.shown_rows().count(), 1);
+        screen.connections.arrived(
+            Attachment {
+                generation: 2,
+                ..GUITAR
+            },
+            guitar(Some(replug)),
+        );
+        let fresh_guitar = Attachment {
+            generation: 2,
+            ..GUITAR
+        };
+        screen
+            .connections
+            .verified(fresh_guitar, Verification::Verified);
+        screen.connections.library_restored(fresh_guitar);
+        screen.draw(vec![]);
+        screen.now += RECONNECT_PRESENTATION;
+        text_shape(&screen.draw(vec![]), ReconnectStatus::Connected.label());
         screen.now += COMPLETE_PAUSE;
         screen.draw(vec![]);
         assert!(!screen.connections.visible);
@@ -794,7 +823,6 @@ fn window_keeps_its_dragged_position_and_draws_progress_error_and_offline_rows()
     screen.connections.finished(guitar_read, Ok(()));
     screen.now += COMPLETE_PAUSE * 2;
     let output = screen.draw(vec![]);
-    text_shape(&output, "Reconnected after disconnect");
     text_shape(&output, "Model Sync Complete");
     assert_eq!(rect(&screen).min, previous);
     screen.click_text("Close");
@@ -955,7 +983,7 @@ fn same_attachment_download_recovery_preserves_generation_and_rejects_old_result
     assert_ne!(first, next);
     connections.finished(first, Err("late result".into()));
     assert!(matches!(status(&connections, POD), Status::Reading { read, .. } if *read == next));
-    assert!(!connections.rows[0].reconnected);
+    assert!(connections.rows[0].recovery.is_none());
     connections.finished(next, Ok(()));
     assert!(connections.is_complete(POD));
 }
@@ -1070,5 +1098,68 @@ fn guitar_reverification_keeps_current_progress_and_clears_a_stale_failure() {
         connections.presence_uncertain(GUITAR);
         connections.verified(GUITAR, Verification::Verified);
         assert!(connections.is_complete(GUITAR));
+    }
+}
+
+#[test]
+fn reconnect_keeps_the_window_open_for_identity_or_sync_errors() {
+    for identity_mismatch in [true, false] {
+        let mut screen = Screen::new();
+        let c = &mut screen.connections;
+        c.detection(Detection::Complete);
+        c.arrived(POD, pod());
+        c.arrived(GUITAR, guitar(Some(POD)));
+        for attachment in [POD, GUITAR] {
+            c.verified(attachment, Verification::Verified);
+            c.library_restored(attachment);
+        }
+        c.dismiss();
+        c.disconnected(POD);
+        let new_pod = Attachment {
+            generation: 2,
+            ..POD
+        };
+        let new_guitar = Attachment {
+            generation: 2,
+            ..GUITAR
+        };
+        c.arrived(new_pod, pod());
+        c.verified(new_pod, Verification::Verified);
+        c.library_restored(new_pod);
+        c.arrived(new_guitar, guitar(Some(new_pod)));
+        c.verified(new_guitar, Verification::Verified);
+        assert!(c.visible);
+        if identity_mismatch {
+            c.library_retained(new_guitar);
+        } else {
+            let read = started(c, new_guitar, 60);
+            c.finished(
+                read,
+                Err("Check the cable and retry the guitar download.".into()),
+            );
+        }
+        screen.draw(vec![]);
+        let output = screen.draw(vec![]);
+        text_shape(&output, "Device connections");
+        if identity_mismatch {
+            text_shape(
+                &output,
+                "Earlier session library · source guitar unverified",
+            );
+            text_shape(
+                &output,
+                "To read the current guitar, choose Download from guitar… in Guitar actions.",
+            );
+        } else {
+            text_shape(&output, "Sync failed");
+            text_shape(&output, "Retry");
+        }
+        for label in [
+            "PODxt Live Connected",
+            "Session library reused",
+            "Reconnected after disconnect",
+        ] {
+            assert_eq!(home_text_count(&output, label), 0, "{label}");
+        }
     }
 }

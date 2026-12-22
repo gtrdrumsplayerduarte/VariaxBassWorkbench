@@ -1005,6 +1005,10 @@ impl VariaxEditor {
             if is_open {
                 self.library_origin = Some(download.origin());
             }
+        } else if let Some(LibraryOrigin::AttachedDownload(_, attachment)) =
+            &mut self.library_origin
+        {
+            *attachment = key.clone();
         }
     }
 

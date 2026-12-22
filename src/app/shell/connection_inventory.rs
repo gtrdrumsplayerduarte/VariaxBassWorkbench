@@ -25,6 +25,7 @@ type RowKey = (String, &'static str);
 struct Row {
     attachment: Attachment,
     current: Option<DeviceKey>,
+    model: Option<&'static str>,
     startup: bool,
     auto_variax: bool,
     sync: Sync,
@@ -58,6 +59,7 @@ pub(in crate::editor) struct ConnectionInventory {
     rows: BTreeMap<RowKey, Row>,
     devices: BTreeMap<DeviceKey, DetectedDevice>,
     pending_auto_open: Vec<PendingAutoOpen>,
+    next_device: u64,
 }
 
 struct PendingAutoOpen {
@@ -80,6 +82,21 @@ impl ConnectionInventory {
 }
 
 impl Workbench {
+    pub(super) fn editor_reconnect_status(
+        &self,
+        key: &DeviceKey,
+    ) -> Option<variax_workbench::ui::connections::ReconnectStatus> {
+        let row = self.connection_inventory.rows.get(&row_key(key))?;
+        if row
+            .current
+            .as_ref()
+            .is_some_and(|current| !current.same_session_route(key))
+        {
+            return None;
+        }
+        self.connections.reconnect_status(row.attachment)
+    }
+
     pub(super) fn cancel_tab_connection_sync(&mut self, key: &DeviceKey, ctx: &egui::Context) {
         let Some(row) = self.connection_inventory.rows.get_mut(&row_key(key)) else {
             return;
@@ -335,7 +352,6 @@ impl Workbench {
                     continue;
                 };
                 if verified && matches!(update, SyncUpdate::Finished(Ok(()))) {
-                    entry.guitar_library_checked();
                     entry.remember_connection_library();
                     completed.push((row.attachment, key.clone()));
                 }
@@ -357,12 +373,10 @@ impl Workbench {
                     .trace
                     .get_or_insert_with(|| trace_root.child(endpoint(key.family_id)))
                     .clone();
-                if entry.same_guitar_identity(&device.device) {
-                    self.connections.guitar_reconnecting(row.attachment);
+                if entry.reuses_library(&device.device) {
                     match entry.editor.poll_same_guitar_reconnect(ctx, &trace) {
                         ReconnectProgress::Waiting => continue,
                         ReconnectProgress::Complete => {
-                            entry.guitar_library_checked();
                             entry.remember_connection_library();
                             self.connections.same_guitar_reconnected(row.attachment);
                             completed.push((row.attachment, key.clone()));
@@ -381,8 +395,6 @@ impl Workbench {
                     }
                 } else {
                     entry.editor.reject_guitar_reconnect(&trace);
-                    self.connections
-                        .guitar_reconnect_not_confirmed(row.attachment);
                     self.connections.library_retained(row.attachment);
                     row.trace = None;
                     row.sync = Sync::Settled;
@@ -397,11 +409,7 @@ impl Workbench {
                 }
                 row.sync = Sync::Pending;
             }
-            let reuse = if key.family_id == "variax" {
-                entry.reuses_guitar_library(&device.device)
-            } else {
-                device.reuses_session_library() || entry.reuses_library(&device.device)
-            };
+            let reuse = device.reuses_session_library() || entry.reuses_library(&device.device);
             if !matches!(row.sync, Sync::Pending | Sync::Approved) {
                 if (key.family_id == "variax" || !reuse)
                     && entry.editor.has_session_library()
@@ -418,23 +426,16 @@ impl Workbench {
                 continue;
             }
             if reuse {
-                if key.family_id == "variax" {
-                    if entry.guitar_library_reuse_is_confirmed(&device.device) {
-                        self.connections.library_restored(row.attachment);
-                        completed.push((row.attachment, key.clone()));
-                    } else {
-                        self.connections.library_retained(row.attachment);
-                    }
-                } else {
+                if key.family_id != "variax" {
                     let endpoint = endpoint(key.family_id);
                     trace_root.child(endpoint).connection(
                         diagnostics::route(&key.attachment, endpoint),
                         ConnectionStage::Sweep,
                         ConnectionOutcome::SessionLibraryReused,
                     );
-                    self.connections.library_restored(row.attachment);
-                    completed.push((row.attachment, key.clone()));
                 }
+                self.connections.library_restored(row.attachment);
+                completed.push((row.attachment, key.clone()));
                 row.finish_podxt_wait(ConnectionReason::NoOffer);
                 row.trace = None;
                 row.sync = Sync::Settled;
@@ -1097,6 +1098,36 @@ impl ConnectionInventory {
             .partition(|(key, _)| key.podxt_upstream().is_none());
         for (key, (name, verification)) in roots.into_iter().chain(linked) {
             let logical_row = row_key(&key);
+            let incoming_model = self
+                .devices
+                .get(&key)
+                .filter(|device| matches!(device.support, DeviceSupport::Verified(_)))
+                .map(|device| device.model);
+            if let Some(model) = incoming_model
+                && self.rows.get(&logical_row).and_then(|row| row.model) != Some(model)
+                && let Some(previous) = self.rows.iter().find_map(|(previous, row)| {
+                    (previous != &logical_row
+                        && previous.1 == key.family_id
+                        && row.current.is_none()
+                        && row.model == Some(model))
+                    .then_some(previous.clone())
+                })
+                && let Some(returning) = self.rows.remove(&previous)
+                && let Some(placeholder) = self.rows.insert(logical_row.clone(), returning)
+            {
+                connections.retire(placeholder.attachment);
+            }
+            if let Some(model) = incoming_model
+                && let Some(previous) = self.rows.get(&logical_row)
+                && let Some(previous_model) = previous.model
+                && previous_model != model
+                && let Some(previous) = self.rows.remove(&logical_row)
+            {
+                connections.retire(previous.attachment);
+                connections.report_diagnostic(format!(
+                    "Expected {previous_model}, but found {model}. Open the new device’s editor to use it."
+                ));
+            }
             let (upstream, startup, auto_variax) = if let Some(parent) = key.podxt_upstream() {
                 let Some(relay) = self
                     .rows
@@ -1134,22 +1165,29 @@ impl ConnectionInventory {
                 (None, startup, false)
             };
 
-            let next_device = self.rows.len() as u64;
-            let row = self.rows.entry(logical_row).or_insert(Row {
-                attachment: Attachment {
-                    device: next_device,
-                    generation: 0,
-                },
-                current: None,
-                startup,
-                auto_variax,
-                sync: Sync::Pending,
-                trace: None,
-                attempts: 0,
-                podxt_wait: None,
-                interrupted: None,
-                cancel_requested: false,
+            let row = self.rows.entry(logical_row).or_insert_with(|| {
+                let device = self.next_device;
+                self.next_device += 1;
+                Row {
+                    attachment: Attachment {
+                        device,
+                        generation: 0,
+                    },
+                    current: None,
+                    model: None,
+                    startup,
+                    auto_variax,
+                    sync: Sync::Pending,
+                    trace: None,
+                    attempts: 0,
+                    podxt_wait: None,
+                    interrupted: None,
+                    cancel_requested: false,
+                }
             });
+            if let Some(model) = incoming_model {
+                row.model = Some(model);
+            }
             if row.current.as_ref() != Some(&key) {
                 row.cancel_requested = false;
                 row.attachment.generation += 1;

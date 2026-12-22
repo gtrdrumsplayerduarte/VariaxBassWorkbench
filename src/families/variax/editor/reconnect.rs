@@ -1,4 +1,4 @@
-//! Reconciliation policy after a verified guitar-only interruption.
+//! Reconciliation policy after a verified Variax return.
 
 use super::{EditorDocument, VariaxEditor, diagnostics, egui};
 use crate::editor::detection::DeviceKey;
@@ -10,6 +10,7 @@ use std::sync::{Arc, atomic::AtomicBool};
 use std::thread::JoinHandle;
 
 struct Snapshot {
+    attachment: DeviceKey,
     previous: Option<Preset>,
     editor: Option<(usize, usize)>,
     bytes: Option<Vec<u8>>,
@@ -52,8 +53,13 @@ impl State {
         document: Option<&EditorDocument>,
         has_library: bool,
     ) {
-        if has_library && self.key.is_some() && self.key != key && self.snapshot.is_none() {
+        if has_library
+            && let Some(previous_key) = self.key.as_ref()
+            && self.key != key
+            && self.snapshot.is_none()
+        {
             self.snapshot = Some(Snapshot {
+                attachment: previous_key.clone(),
                 previous: self.known,
                 editor: document.and_then(EditorDocument::selection),
                 bytes: document
@@ -142,7 +148,22 @@ impl VariaxEditor {
     ) -> ReconnectProgress {
         use line6_devices::family::variax::editor_library::identify_reconnected;
         use variax_workbench::session_log::VariaxReconnectCase;
-        if !self.reconnect.pending() {
+        let Some((previous, current)) = self
+            .reconnect
+            .snapshot
+            .as_ref()
+            .zip(self.reconnect.key.as_ref())
+        else {
+            return ReconnectProgress::Complete;
+        };
+        // A verified return through a replacement USB attachment restores the
+        // current library. The unchanged buffer policy adds no guitar reads;
+        // Follow still establishes the returned route's own live proof.
+        if previous.attachment.attachment != current.attachment {
+            let current = current.clone();
+            self.accept_reconnected_library(&current);
+            self.reconnect.snapshot = None;
+            trace.variax_reconnect(VariaxReconnectCase::Unchanged);
             return ReconnectProgress::Complete;
         }
         if let Some(send) = self.reconnect.send.as_mut() {

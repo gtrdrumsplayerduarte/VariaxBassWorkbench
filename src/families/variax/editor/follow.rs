@@ -88,6 +88,8 @@ impl Snapshot {
 enum ListenEnd {
     Busy,
     Stopped,
+    #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+    Detached,
     Yielded,
     IdentityMiss(line6_devices::family::variax::FollowIdentityMiss),
 }
@@ -656,6 +658,8 @@ impl Follow {
                 });
                 let disposition = match &result {
                     Ok(_) if detached => None,
+                    #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+                    Ok(ListenEnd::Detached) => None,
                     Ok(ListenEnd::IdentityMiss(_)) => None,
                     Ok(ListenEnd::Yielded) => Some(ConnectionOutcome::Yielded),
                     Ok(ListenEnd::Stopped) if worker_stop.load(Ordering::Relaxed) => {
@@ -1228,15 +1232,12 @@ impl VariaxEditor {
                 .worker
                 .as_ref()
                 .is_some_and(|worker| worker.connection.held.ready())
+            && let Some(error) = &self.follow.error
         {
-            if let Some(error) = &self.follow.error {
-                ui.weak(format!(
-                    "Device unavailable: {}",
-                    error.lines().next().unwrap_or(error)
-                ));
-            } else {
-                ui.weak(super::held::RECONNECTING);
-            }
+            ui.weak(format!(
+                "Device unavailable: {}",
+                error.lines().next().unwrap_or(error)
+            ));
         }
         let available = self.follow_available();
         self.follow.show(ui, available, Instant::now());
@@ -1646,8 +1647,10 @@ fn follow_on_rig(
             );
             session.log_packets = false;
             let identity_miss = Cell::new(None);
+            let detached = Cell::new(false);
             let on_update = |update| {
                 if matches!(update, FollowUpdate::Disconnected) {
+                    detached.set(true);
                     connection.stopping(ConnectionReason::ObservedDetach);
                     if let Some(companion) = &attachment.companion {
                         companion.observe_presence(crate::editor::detection::Notice::Disconnected);
@@ -1687,6 +1690,9 @@ fn follow_on_rig(
                 && !cancelled()
             {
                 return Ok(ListenEnd::IdentityMiss(reason));
+            }
+            if detached.get() && !cleanup_uncertain.get() {
+                return Ok(ListenEnd::Detached);
             }
             report_session(
                 result,
