@@ -481,3 +481,6 @@ mod tests {
         assert_eq!(calls.release.get(), 1);
     }
 }
+
+#[cfg(all(target_os = "macos", not(any(test, feature = "test-support"))))]
+pub mod notifications;

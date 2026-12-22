@@ -1,6 +1,7 @@
 //! Thin, replaceable links. Each implements [`crate::session::Link`] for one
 //! [`crate::session::Path`]. Tests use in-memory links or local fixture descriptors.
 
+pub mod physical_usb;
 #[cfg(target_os = "linux")]
 pub mod rawmidi;
 #[cfg(feature = "usb")]
