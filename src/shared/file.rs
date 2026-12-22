@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 //! Common regular-file and bounded input helpers.
-use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::{ffi::OsStr, fs};
 #[cfg(test)]
 use {std::cell::Cell, std::rc::Rc};
 
@@ -127,6 +127,69 @@ pub(crate) fn editor_save_target(path: &Path) -> Result<PathBuf, String> {
         return Err(protected.into());
     }
     Ok(canonical)
+}
+
+/// Confirm both the destination's name and its independently parsed contents.
+pub(crate) fn editor_copy_target(path: &Path) -> Result<(PathBuf, Vec<u8>), ()> {
+    use crate::{document::EditorDocument, pod_preset, workbench_hd_preview::FileKind};
+
+    let canonical = editor_save_target(path).map_err(|_| ())?;
+    let extension = canonical.extension().map(OsStr::to_ascii_lowercase);
+    let extension = extension.as_deref();
+    let supported_extension = extension.is_none()
+        || extension.and_then(OsStr::to_str).is_some_and(|extension| {
+            matches!(
+                extension,
+                "vwm"
+                    | "vwb"
+                    | "l6c"
+                    | "l6b"
+                    | "l6e"
+                    | "l6t"
+                    | "tone"
+                    | "l6a"
+                    | "l6s"
+                    | "5xe"
+                    | "5xs"
+                    | "5xb"
+                    | "h5p"
+                    | "whd"
+                    | "bnk"
+                    | "bun"
+            )
+        });
+    let stem = canonical
+        .file_stem()
+        .and_then(OsStr::to_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let backup_name = stem == "podxt live backup"
+        || stem == "variax backup"
+        || stem.starts_with("variax backup ")
+        || extension == Some(OsStr::new("bun")) && stem.contains(" backup ");
+    if !supported_extension || backup_name {
+        return Err(());
+    }
+
+    let bytes = open_candidate(&canonical, crate::document::FILE_BYTES_CEILING).map_err(|_| ())?;
+    let valid = match (bytes.get(..4), bytes.get(8..12)) {
+        (Some(b"H5EP" | b"H5ES" | b"H5EB"), _) => {
+            pod_preset::HdEditFile::parse(bytes.clone()).is_ok()
+        }
+        (Some(b"FORM"), Some(b"WB2P" | b"WB2K" | b"WB2B")) => {
+            FileKind::identify(&bytes).is_some_and(|kind| kind.read_names(&bytes).is_ok())
+        }
+        (Some(b"FORM"), Some(b"L6BA" | b"L6CO")) => {
+            EditorDocument::from_file_bytes(bytes.clone(), &canonical).is_ok()
+                || pod_preset::PodBundleLibrary::parse(bytes.clone()).is_ok()
+        }
+        (Some(b"FORM"), Some(b"L6PA" | b"L6AS" | b"L6FS")) => {
+            EditorDocument::from_file_bytes(bytes.clone(), &canonical).is_ok()
+                || pod_preset::PodTone::import_editor_tone(bytes.clone()).is_ok()
+        }
+        _ => false,
+    };
+    valid.then_some((canonical, bytes)).ok_or(())
 }
 
 pub(crate) fn replace_editor_file(path: &Path, saved: &[u8], edited: &[u8]) -> Result<(), String> {

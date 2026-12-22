@@ -649,7 +649,7 @@ fn variax_file_commands_keep_the_active_tab_and_use_save_as_destination_afterwar
     app.poll_picker(&ctx);
     let id = app.tabs.active.unwrap();
     guitar_editor(&mut app, id, "Saved before open");
-    fs::write(&copy, b"existing copy").unwrap();
+    fs::write(&copy, GUITAR).unwrap();
     app.dialogs = Box::new(FakeDialogs {
         open: [Some(other.clone())].into(),
         save: [Some(copy.clone())].into(),
@@ -673,7 +673,7 @@ fn variax_file_commands_keep_the_active_tab_and_use_save_as_destination_afterwar
 
     guitar_editor(&mut app, id, "Saved as copy");
     shortcut(&ctx, &mut app, egui::Key::S, true);
-    assert_eq!(fs::read(&copy).unwrap(), b"existing copy");
+    assert_eq!(fs::read(&copy).unwrap(), GUITAR);
     click_prompt(&ctx, &mut app, "replace-existing-file");
     assert!(app.tabs.entries[0].title().ends_with("copy.vwm"));
     assert_eq!(

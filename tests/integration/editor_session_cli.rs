@@ -1562,7 +1562,7 @@ fn session_save_as_replacement_requires_the_flag_and_logs_without_paths() {
     let fixture = Fixture::new();
     fs::create_dir(fixture.path("backup")).unwrap();
     fs::write(fixture.path("backup/private destination.vwm"), b"keep").unwrap();
-    fs::write(fixture.path("existing output.vwm"), b"before").unwrap();
+    fs::write(fixture.path("existing output.vwm"), MODEL).unwrap();
     let output = fixture.script(
         "open variax 'original model.vwm'
          variax edit --name 'Replacement draft'

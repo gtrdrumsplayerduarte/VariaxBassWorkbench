@@ -219,7 +219,9 @@ exception (owner decisions 2026-11-25, #241, and 2026-12-21, #633):** the
 editors' Save may replace the eligible preset file opened or created in the
 editor. For New Variax file, editor Save As and Variax Save model as, the owner
 ruled "yes, allow replace with confirmation". These actions may replace an
-eligible destination after Replace is confirmed. The CLI requires
+eligible destination after Replace is confirmed. The existing destination
+must be a valid editor preset, bank or collection, and its filename
+and location must be eligible. The CLI requires
 `--replace` for these actions to replace an existing file. Replacement
 writes a temporary file in the same folder and renames it over the original.
 Backups, logs, captures, vendor archives and firmware stay protected.

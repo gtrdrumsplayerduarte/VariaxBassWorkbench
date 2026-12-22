@@ -135,15 +135,11 @@ pub fn save_editor_copy(path: &Path, bytes: &[u8], replace: bool) -> Result<(), 
         Err(error) if error.kind() == io::ErrorKind::NotFound => return save_new(path, bytes),
         Err(error) => return Err(error.to_string()),
     };
-    let canonical = crate::shared::file::editor_save_target(path).map_err(|_| {
+    let (canonical, original) = crate::shared::file::editor_copy_target(path).map_err(|()| {
         Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Refused);
-        "Cannot replace this file. Choose a writable editor file outside backups, logs, captures, vendor archives and firmware.".to_owned()
+        "Cannot replace this file. Choose a valid preset, bank or collection outside backups, logs, captures, vendor archives and firmware.".to_owned()
     })?;
-    let temporary = stage_save(parent_folder(&canonical), canonical.file_name(), |file| {
-        file.write_all(bytes)?;
-        file.set_permissions(metadata.permissions())
-    })?;
-    publish_replacement(temporary, &canonical)?;
+    replace_checked(&canonical, &original, bytes, metadata.permissions())?;
     Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Replaced);
     Ok(())
 }

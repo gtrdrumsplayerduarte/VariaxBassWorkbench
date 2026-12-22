@@ -83,6 +83,7 @@ fn workbench_hd_file_commands_open_validate_cancel_and_require_replace() {
         fs::write(&destination, b"existing").unwrap();
         assert!(!run(data, &save_args).status.success());
         assert_eq!(fs::read(&destination).unwrap(), b"existing");
+        fs::write(&destination, bytes).unwrap();
         let replace_args = [save_args.as_slice(), &[OsStr::new("--replace")]].concat();
         check(run(data, &replace_args));
         assert_eq!(fs::read(&destination).unwrap(), bytes);

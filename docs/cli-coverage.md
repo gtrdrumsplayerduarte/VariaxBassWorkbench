@@ -575,7 +575,9 @@ PODxt Save As adopt the new path. Add `--replace` after the output path
 to replace an eligible destination for `save-as`, `close --save-as` or
 `quit --save-as`. The same flag is available for Variax New and Extract,
 Variax Edit with `--output`, HD500X `save-copy` and Workbench HD Edit with
-`--save-as`. Protected destinations refuse replacement. Variax Save As appends the extension when
+`--save-as`. Replacement requires an existing valid editor file with a supported
+extension or no extension. Protected filenames, locations and file contents
+refuse replacement. Variax Save As appends the extension when
 needed, and in-place Save shares the editor's protected-path and
 external-change checks. HD500X uses the copy policy described below.
 

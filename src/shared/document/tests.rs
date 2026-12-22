@@ -6,22 +6,23 @@ fn every_document_save_failure_leaves_only_the_original() {
     let directory = tempfile::tempdir().unwrap();
     let original = directory.path().join("Original.vwm");
     let copy = directory.path().join("Copy.vwm");
-    fs::write(&original, b"old").unwrap();
+    let baseline = include_bytes!("../../../tests/fixtures/synthetic-host-preset.vwm");
+    fs::write(&original, baseline).unwrap();
 
     for stage in STAGES {
         let new = fail_at(stage, || save_new(&copy, b"new"));
         let named = fail_at(stage, || {
             save_named_copies(directory.path(), "vwm", [("Named", &b"new"[..])])
         });
-        let opened = fail_at(stage, || save_open(&original, b"old", b"new"));
+        let opened = fail_at(stage, || save_open(&original, baseline, b"new"));
         let replaced = fail_at(stage, || {
-            crate::shared::file::replace_editor_file(&original, b"old", b"new")
+            crate::shared::file::replace_editor_file(&original, baseline, b"new")
         });
         let editor_copy = fail_at(stage, || save_editor_copy(&original, b"new", true));
         for result in [new, named.map(|_| ()), opened, replaced, editor_copy] {
             assert!(result.unwrap_err().contains(&format!("{stage:?}")));
         }
-        assert_eq!(fs::read(&original).unwrap(), b"old", "{stage:?}");
+        assert_eq!(fs::read(&original).unwrap(), baseline, "{stage:?}");
         assert_eq!(
             fs::read_dir(directory.path()).unwrap().count(),
             1,
@@ -156,5 +157,33 @@ fn confirmed_replacement_refuses_protected_paths() {
                 .contains("Cannot replace")
         );
         assert_eq!(fs::read(&path).unwrap(), b"keep");
+    }
+}
+
+#[test]
+fn confirmed_replacement_refuses_artifacts_outside_protected_folders() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = include_bytes!("../../../tests/fixtures/synthetic-host-preset.vwm");
+    let bank = include_bytes!("../../../tests/fixtures/synthetic-bank.vwb");
+    let mut malformed_model = model.to_vec();
+    malformed_model.truncate(12);
+    for (name, original) in [
+        ("firmware.VXF", &b"FORM\0\0\0\x04VXFL"[..]),
+        ("misnamed-firmware.vwm", &b"FORM\0\0\0\x04VXFL"[..]),
+        ("session.vwm", &b"{\"category\":\"ui\"}\n"[..]),
+        ("capture.vwm", &b"\xf0\x00\x01\x0c\xf7"[..]),
+        ("malformed.vwm", malformed_model.as_slice()),
+        ("preset-with-protected-extension.jsonl", model.as_slice()),
+        ("Variax backup 20261221.vwb", bank.as_slice()),
+    ] {
+        let path = directory.path().join(name);
+        fs::write(&path, original).unwrap();
+        assert!(
+            save_editor_copy(&path, model, true)
+                .unwrap_err()
+                .contains("Cannot replace"),
+            "{name}"
+        );
+        assert_eq!(fs::read(path).unwrap(), original, "{name}");
     }
 }

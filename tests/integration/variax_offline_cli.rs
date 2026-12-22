@@ -1211,10 +1211,10 @@ fn variax_selector_views_use_editor_choices_and_file_positions() {
 #[test]
 fn editor_output_replacement_requires_cli_flag_and_refuses_backups() {
     let fixture = Fixture::new();
-    fixture.put("existing.vwm", b"original");
+    fixture.put("existing.vwm", MODEL);
     let new = ["variax", "new", "model", "existing.vwm"];
     fixture.refused(&new, "existing.vwm");
-    assert_eq!(fixture.read("existing.vwm"), b"original");
+    assert_eq!(fixture.read("existing.vwm"), MODEL);
     fixture.success(&[new.as_slice(), &["--replace"]].concat());
     assert!(EditorDocument::open(&fixture.path("existing.vwm")).is_ok());
 
@@ -1244,4 +1244,25 @@ fn editor_output_replacement_requires_cli_flag_and_refuses_backups() {
             .success(&["variax", "new", "--help"])
             .contains("--replace")
     );
+}
+
+#[test]
+fn variax_new_cannot_replace_firmware_or_other_artifacts_in_a_regular_folder() {
+    let fixture = Fixture::new();
+    let firmware = b"FORM\0\0\0\x04VXFL";
+    for (name, original) in [
+        ("amp.vxf", firmware.as_slice()),
+        ("renamed-firmware.vwm", firmware.as_slice()),
+        ("session-log.vwm", &b"{\"category\":\"ui\"}\n"[..]),
+        ("saved-capture.vwm", &b"\xf0\x00\x01\x0c\xf7"[..]),
+        ("archive.vwm", &b"PK\x03\x04"[..]),
+        ("Variax backup.vwb", BANK),
+    ] {
+        fixture.put(name, original);
+        fixture.refused(
+            &["variax", "new", "model", name, "--replace"],
+            "Cannot replace",
+        );
+        assert_eq!(fixture.read(name), original);
+    }
 }
