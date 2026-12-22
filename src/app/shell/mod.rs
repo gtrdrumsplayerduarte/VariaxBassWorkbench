@@ -1998,6 +1998,7 @@ impl Workbench {
                         invocation.record(Disposition::Blocked);
                     }
                 } else if self.startup_connection
+                    && !self.connections.startup_sync_pending()
                     && !self.has_prompt()
                     && !self.permit_close
                     && let Some(tab) = self.completed_connection_tab(attachment)

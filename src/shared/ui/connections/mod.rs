@@ -622,6 +622,21 @@ impl Connections {
         }
     }
 
+    /// The startup workspace can open once every current connection card
+    /// has finished checking or downloading.
+    pub fn startup_sync_pending(&self) -> bool {
+        self.shown_rows().any(|row| match row.status {
+            Status::Disconnected => false,
+            Status::Checking
+            | Status::Connected
+            | Status::Consent(_)
+            | Status::Waiting
+            | Status::Reading { .. } => true,
+            Status::Complete(_) => row.presence_uncertain || row.reconnecting_guitar,
+            _ => row.presence_uncertain,
+        })
+    }
+
     pub fn is_complete(&self, attachment: Attachment) -> bool {
         self.rows.iter().any(|row| {
             row.attachment == attachment

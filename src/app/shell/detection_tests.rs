@@ -3585,48 +3585,85 @@ fn startup_rig_with_fake_downloads() -> StartupRig {
 }
 
 #[test]
-fn completed_paired_sync_opens_once_without_stealing_the_active_editor() {
+fn startup_waits_for_paired_sync_and_publishes_guitar_card_progress_on_both_routes() {
     use super::super::shell_tests::session_log::shell_records;
     use variax_workbench::session_log::{SessionLog, Severity};
-    let folder = tempfile::tempdir().unwrap();
-    let (log, guard) =
-        SessionLog::open_lossless_for_test(Some(folder.path().into()), Severity::Trace);
-    let StartupRig {
-        ctx,
-        mut app,
-        pod,
-        guitar,
-        ..
-    } = startup_rig_with_log(Some(log.clone()));
-    let pod_tab = entries(&app)[0].1;
-    let guitar_tab = entries(&app)[1].1;
-    pod.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
-    frame(&ctx, &mut app, vec![]);
-    app.connection_inventory.expire_auto_open_for_test();
-    frame(&ctx, &mut app, vec![]);
-    assert!(!app.startup_connection);
-    assert_eq!(app.tabs.active, Some(pod_tab));
-    assert_eq!(entries(&app).len(), 2);
-    frame(&ctx, &mut app, vec![]);
-    assert_eq!(guitar.borrow().starts, 1);
-    guitar.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
-    frame(&ctx, &mut app, vec![]);
-    app.connection_inventory.expire_auto_open_for_test();
-    frame(&ctx, &mut app, vec![]);
-    assert_eq!(app.tabs.active, Some(pod_tab));
-    assert_eq!(entries(&app)[1].1, guitar_tab);
-    frame(&ctx, &mut app, vec![]);
-    drop(app);
-    drop(guard);
-    let text = fs::read_to_string(log.status().path.unwrap()).unwrap();
-    let opened = shell_records(&text)
-        .into_iter()
-        .filter(|record| {
-            record["action"]["id"] == "open_connected_editor"
-                && record["action"]["input"] == "window"
-        })
-        .count();
-    assert_eq!(opened, 2, "{text}");
+    for registry in [None, Some(30)] {
+        let folder = tempfile::tempdir().unwrap();
+        let (log, guard) =
+            SessionLog::open_lossless_for_test(Some(folder.path().into()), Severity::Trace);
+        let StartupRig {
+            ctx,
+            mut app,
+            pod,
+            guitar,
+            ..
+        } = startup_rig_with_log_and_registry(Some(log.clone()), registry);
+        let pod_tab = entries(&app)[0].1;
+        let guitar_tab = entries(&app)[1].1;
+        let pod_attachment = app
+            .connection_inventory
+            .attachment_for_test("8-2.1", "podxt");
+        let active = app.tabs.active;
+        assert_eq!(guitar.borrow().starts, 0);
+
+        pod.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
+        frame(&ctx, &mut app, vec![]);
+        app.connection_inventory.expire_auto_open_for_test();
+
+        guitar.borrow_mut().update = Some(tabs::SyncUpdate::Reading(19));
+        let progress = frame(&ctx, &mut app, vec![]);
+        assert_eq!(guitar.borrow().starts, 1);
+        assert!(app.startup_connection);
+        assert_eq!(app.tabs.active, active);
+        assert!(!has_label(&progress.shapes, "Home"));
+        assert!(!has_label(&progress.shapes, "Open editor"));
+        app.apply_connection_action(Some(connections::Action::OpenEditor(pod_attachment)), &ctx);
+        assert!(app.startup_connection);
+
+        guitar.borrow_mut().update = Some(tabs::SyncUpdate::Reading(31));
+        let progress = frame(&ctx, &mut app, vec![]);
+        assert!(has_label(&progress.shapes, "Model Sync 31 of 60"));
+        guitar.borrow_mut().update = Some(tabs::SyncUpdate::Finished(Ok(())));
+        let completed = frame(&ctx, &mut app, vec![]);
+        assert!(app.startup_connection);
+        assert!(has_label(&completed.shapes, "Model Sync Complete"));
+
+        app.connection_inventory.expire_auto_open_for_test();
+        frame(&ctx, &mut app, vec![]);
+        assert!(!app.startup_connection);
+        assert_eq!(app.tabs.active, Some(pod_tab));
+        assert_eq!(entries(&app)[1].1, guitar_tab);
+        frame(&ctx, &mut app, vec![]);
+        drop(app);
+        drop(guard);
+        let text = fs::read_to_string(log.status().path.unwrap()).unwrap();
+        let cards: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|row: &serde_json::Value| {
+                row["category"] == "connection_card" && row["endpoint"] == "variax"
+            })
+            .collect();
+        let progress = cards.iter().position(|row| {
+            row["status"] == "sync_progress" && row["done"] == 31 && row["total"] == 60
+        });
+        let complete = cards
+            .iter()
+            .position(|row| row["status"] == "sync_complete");
+        assert!(
+            matches!((progress, complete), (Some(p), Some(c)) if p < c),
+            "{text}"
+        );
+        let opened = shell_records(&text)
+            .into_iter()
+            .filter(|record| {
+                record["action"]["id"] == "open_connected_editor"
+                    && record["action"]["input"] == "window"
+            })
+            .count();
+        assert_eq!(opened, 2, "{text}");
+    }
 }
 
 #[test]
@@ -3864,84 +3901,6 @@ fn startup_rig_with_log_and_registry(
         pod,
         guitar,
     }
-}
-
-#[test]
-fn completed_startup_card_opens_its_editor_and_keeps_background_sync_and_edits() {
-    use super::super::shell_tests::session_log::shell_records;
-    use tabs::SyncUpdate::{Finished, Reading};
-    use variax_workbench::session_log::{SessionLog, Severity};
-    let StartupRig {
-        ctx,
-        mut app,
-        pod,
-        guitar,
-        ..
-    } = startup_rig_with_fake_downloads();
-    let root = tempfile::tempdir().unwrap();
-    let (log, guard) =
-        SessionLog::open_lossless_for_test(Some(root.path().join("logs")), Severity::Trace);
-    app.session_log_panel.use_log(log.clone());
-    let pod_tab = entries(&app)[0].1;
-    pod.borrow_mut().update = Some(Finished(Ok(())));
-    frame(&ctx, &mut app, vec![]);
-    frame(&ctx, &mut app, vec![]);
-    assert_eq!(guitar.borrow().starts, 1);
-    guitar.borrow_mut().update = Some(Reading(19));
-    click_sync_label(&ctx, &mut app, "Open editor");
-
-    assert!(!app.startup_connection);
-    assert_eq!(app.tabs.active, Some(pod_tab));
-    assert!(app.connections.progress_hidden());
-    frame(&ctx, &mut app, vec![]);
-    let workspace = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&workspace.shapes, "Home"));
-    assert!(!has_label(&workspace.shapes, "Device connections"));
-    assert!(has_label(&workspace.shapes, "Show sync progress"));
-    assert_eq!(guitar.borrow().cancellations, 0);
-
-    click_sync_label(&ctx, &mut app, "Increase test gain");
-    assert_eq!(pod.borrow().gain, 1);
-    assert_eq!(guitar.borrow().starts, 1);
-    assert_eq!(guitar.borrow().cancellations, 0);
-
-    guitar.borrow_mut().update = Some(Reading(31));
-    click_sync_label(&ctx, &mut app, "Show sync progress");
-    let visible = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&visible.shapes, "Model Sync 31 of 60"));
-    assert!(has_label(&visible.shapes, "Test gain 1"));
-
-    guitar.borrow_mut().update = Some(Finished(Ok(())));
-    let completed = frame(&ctx, &mut app, vec![]);
-    assert!(has_label(&completed.shapes, "Model Sync Complete"));
-    assert!(!has_label(&completed.shapes, "Cancel download"));
-    assert_eq!(app.tabs.active, Some(pod_tab));
-    assert_eq!(pod.borrow().gain, 1);
-    for read in [&pod, &guitar] {
-        assert_eq!(read.borrow().starts, 1);
-        assert_eq!(read.borrow().cancellations, 0);
-    }
-
-    drop(guard);
-    let text = fs::read_to_string(log.status().path.unwrap()).unwrap();
-    let records = shell_records(&text);
-    assert_eq!(records.len(), 2, "{text}");
-    for (record, (id, endpoint)) in records.iter().zip([
-        ("open_connected_editor", "podxt"),
-        ("show_sync_progress", "workbench"),
-    ]) {
-        assert_eq!(record["action"]["id"], id);
-        assert_eq!(record["action"]["input"], "button");
-        assert_eq!(record["disposition"], "applied");
-        assert_eq!(record["endpoint"], endpoint);
-    }
-    let lifecycle = connection_records(&text);
-    let opened = lifecycle
-        .iter()
-        .find(|record| record["stage"] == "open_editor")
-        .unwrap();
-    assert_eq!(opened["outcome"], "background");
-    assert_eq!(opened["operation"], records[0]["operation"]);
 }
 
 #[test]

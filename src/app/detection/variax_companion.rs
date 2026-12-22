@@ -102,6 +102,18 @@ struct State {
     queue: VecDeque<Job>,
 }
 
+impl State {
+    fn sweep_pending(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|job| job.operation == Operation::Sweep)
+            || self
+                .queue
+                .iter()
+                .any(|job| job.operation == Operation::Sweep)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(in crate::editor) struct Dispatch {
     state: Mutex<State>,
@@ -354,9 +366,10 @@ impl Dispatch {
         }
     }
 
-    pub(super) fn follow_active(&self) -> bool {
+    pub(super) fn defer_timed_identity(&self) -> bool {
         let state = self.state.lock().expect("Variax companion");
         state.monitor_active
+            || state.sweep_pending()
             || state
                 .active
                 .as_ref()
@@ -566,10 +579,11 @@ impl Dispatch {
         {
             return Err("The verified guitar attachment changed.".into());
         }
-        // Follow checks presence inside its held session.
+        // Follow checks presence itself. A sweep needs the link until checked release.
         let active = state.active.as_ref();
         if matches!(operation, Operation::TimedCheck(_))
-            && active.is_some_and(|job| job.operation == Operation::Follow)
+            && (state.sweep_pending()
+                || active.is_some_and(|job| job.operation == Operation::Follow))
         {
             return Ok(None);
         }
@@ -1288,6 +1302,7 @@ mod tests {
         let follow_trace = TraceOperation::with_log(&log, Endpoint::Variax);
         let identity_trace = TraceOperation::with_log(&log, Endpoint::Variax);
         let recovered_trace = TraceOperation::with_log(&log, Endpoint::Variax);
+        let sweep_poll_trace = TraceOperation::with_log(&log, Endpoint::Variax);
         let timed_trace = TraceOperation::with_log(&log, Endpoint::Variax);
         let lease = FollowDeviceLock::acquire_passive().unwrap();
         let parent = AttachmentKey {
@@ -1379,6 +1394,8 @@ mod tests {
             follow.recv_timeout(WAIT).unwrap();
             identity.recv_timeout(WAIT).unwrap();
 
+            let (opened, started) = mpsc::channel();
+            let (finish, finish_requested) = mpsc::channel();
             let sweep = companion
                 .submit(
                     &parent,
@@ -1388,6 +1405,8 @@ mod tests {
                     None,
                     move |_, _, _| {
                         assert!(follow_released.load(Ordering::Acquire));
+                        opened.send(()).unwrap();
+                        finish_requested.recv_timeout(WAIT).unwrap();
                         Completed {
                             result: (),
                             cleanup_failed: false,
@@ -1397,6 +1416,23 @@ mod tests {
                 )
                 .unwrap()
                 .unwrap();
+            started.recv_timeout(WAIT).unwrap();
+            assert!(companion.defer_timed_identity());
+            // A sweep can start between the scheduler's check and submission.
+            assert!(
+                companion
+                    .submit::<()>(
+                        &parent,
+                        None,
+                        Operation::TimedCheck(TimedCheckPurpose::VariaxIdentity),
+                        Arc::default(),
+                        Some(sweep_poll_trace.clone()),
+                        |_, _, _| panic!("timed identity must wait for the sweep"),
+                    )
+                    .unwrap()
+                    .is_none()
+            );
+            finish.send(()).unwrap();
             sweep.recv_timeout(WAIT).unwrap();
             defer_timed(); // The sweep just returned the interface.
 
@@ -1544,6 +1580,9 @@ mod tests {
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         let operation = |trace: &TraceOperation| serde_json::to_value(trace.id()).unwrap();
+        assert!(!records.iter().any(|r| {
+            r["operation"] == operation(&sweep_poll_trace) && r["reason"] == "route_busy"
+        }));
         assert!(records.iter().any(|r| r["category"] == "route_use"
             && r["operation"] == operation(&timed_trace)
             && r["state"] == "not_acquired"));
