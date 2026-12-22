@@ -563,6 +563,7 @@ pub(super) fn run<B: Backend>(
                 if request.action.is_backup() {
                     if request.action == Action::FullBackup {
                         let identified = backend.verify_guitar(&lease, location, &operation)?;
+                        read_only_profile.set(identified.read_only);
                         publish_read_identity(&mut row, identified, None)?;
                     }
                     worker_started.set(true);
