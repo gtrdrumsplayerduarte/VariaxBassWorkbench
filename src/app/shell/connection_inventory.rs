@@ -584,8 +584,8 @@ impl Workbench {
     }
 
     fn open_completed_connections(&mut self, ctx: &egui::Context) {
-        let pending = std::mem::take(&mut self.connection_inventory.pending_auto_open);
-        for item in pending {
+        let mut pending = std::mem::take(&mut self.connection_inventory.pending_auto_open);
+        pending.retain(|item| {
             let current = self
                 .connection_inventory
                 .rows
@@ -598,15 +598,31 @@ impl Workbench {
                 .devices
                 .get(&item.key)
                 .is_some_and(|device| matches!(device.support, DeviceSupport::Verified(_)));
-            if !current
-                || !verified
-                || self.verified_connection_tab(&item.key).is_none()
-                || !self.connections.is_complete(item.attachment)
-                || self.tabs.is_dismissed(&item.key)
-            {
-                continue;
+            current
+                && verified
+                && self.verified_connection_tab(&item.key).is_some()
+                && self.connections.is_complete(item.attachment)
+                && !self.tabs.is_dismissed(&item.key)
+        });
+        let now = Instant::now();
+        if self.startup_connection {
+            // Keep the last completed card visible for the same pause as
+            // the first, before automatically entering the workspace.
+            let remaining = pending
+                .iter()
+                .map(|item| item.due.saturating_duration_since(now))
+                .max()
+                .unwrap_or_default();
+            if !remaining.is_zero() {
+                ctx.request_repaint_after(remaining);
             }
-            let remaining = item.due.saturating_duration_since(Instant::now());
+            if self.connections.startup_sync_pending() || !remaining.is_zero() {
+                self.connection_inventory.pending_auto_open = pending;
+                return;
+            }
+        }
+        for item in pending {
+            let remaining = item.due.saturating_duration_since(now);
             if !remaining.is_zero() || self.has_prompt() || self.permit_close {
                 if !remaining.is_zero() {
                     ctx.request_repaint_after(remaining);

@@ -572,13 +572,14 @@ fn show_rows(
     for diagnostic in &connections.diagnostics {
         ui.label(RichText::new(diagnostic).color(theme::DANGER));
     }
+    let can_open_editor = startup && !connections.startup_sync_pending();
     for row in connections
         .shown_rows()
         .filter(|row| !grouped || row_is_connecting(row))
     {
         let row_action = ui
             .push_id(row.attachment.device, |ui| {
-                device_row(ui, row, paint_artwork, startup)
+                device_row(ui, row, paint_artwork, startup, can_open_editor)
             })
             .inner;
         action = action.or(row_action);
@@ -622,6 +623,7 @@ fn device_row(
     row: &Row,
     paint_artwork: &mut impl FnMut(&egui::Ui, &'static str, Rect) -> bool,
     startup: bool,
+    can_open_editor: bool,
 ) -> Option<Action> {
     let mut draw = |ui: &mut egui::Ui| {
         egui::Frame::group(ui.style())
@@ -662,7 +664,7 @@ fn device_row(
                         {
                             ui.label("Reconnected after disconnect");
                         }
-                        let action = row_status(ui, row, startup);
+                        let action = row_status(ui, row, can_open_editor);
                         if !startup
                             && row.offer_guitar_editor
                             && ui.add(action_button("Open guitar editor")).clicked()
@@ -677,7 +679,7 @@ fn device_row(
             })
             .inner
     };
-    if !startup || row.presence_uncertain || !matches!(row.status, Status::Complete(_)) {
+    if !can_open_editor || row.presence_uncertain || !matches!(row.status, Status::Complete(_)) {
         return draw(ui);
     }
 
@@ -695,7 +697,7 @@ fn device_row(
     })
 }
 
-fn row_status(ui: &mut egui::Ui, row: &Row, startup: bool) -> Option<Action> {
+fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Action> {
     if row.reconnecting_guitar
         && !matches!(
             row.status,
@@ -815,7 +817,7 @@ fn row_status(ui: &mut egui::Ui, row: &Row, startup: bool) -> Option<Action> {
                     "To read the current guitar, choose Download from guitar… in Guitar actions.",
                 );
             }
-            return (startup && ui.add(action_button("Open editor")).clicked())
+            return (can_open_editor && ui.add(action_button("Open editor")).clicked())
                 .then_some(Action::OpenEditor(row.attachment));
         }
         Status::Failed(reason) => {

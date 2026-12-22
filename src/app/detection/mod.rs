@@ -2677,7 +2677,7 @@ impl DetectionService {
             Some(kind @ (JobKind::RefreshGuitar | JobKind::VerifyGuitarOnReturn)) => kind,
             Some(JobKind::DiscoverGuitar) if key.registry_id.is_some() => JobKind::DiscoverGuitar,
             Some(_) => return,
-            None if !bridge.companion.follow_active()
+            None if !bridge.companion.defer_timed_identity()
                 && bridge
                     .linux_guitar_watch
                     .deadline()
