@@ -48,7 +48,7 @@ pub(in crate::editor) fn milestones(ui: &mut egui::Ui) {
          then A, B, C, and D choose a channel. Amp, Stomp, Mod, and Delay open that block. \
          On/Bypass changes only the stored flag for the block you selected. \
          Load tone or bank… opens your files. Save As… writes to the chosen file. \
-         Choose Replace to overwrite an existing file. Revert tells you what \
+         Choose Replace to overwrite an eligible tone file. Revert tells you what \
          it will put back before you discard it. Fetch from PODxt Live, Send current bank, \
          and Send all banks stay off.",
     );

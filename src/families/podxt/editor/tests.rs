@@ -690,10 +690,9 @@ fn pod_model_enable_gui_clicks_direct_tone_and_bundle_and_disables_noncanonical_
 
     app.force_test_quit::<PodxtEditor>();
     click_prompt(&context, &mut app, "save");
-    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(
         app.test_pending().is_none(),
-        "cancelled replacement must abort quit"
+        "a library filename collision must abort quit"
     );
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep existing bytes");
@@ -1708,7 +1707,6 @@ fn l6pa_cab_stage_replacement_and_save_quit_failures_use_real_gui_paths() {
     assert!(app.podxt().pod_dirty());
     assert!(!failed.exists());
     click_pod(&context, &mut app, "save-pod");
-    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -3380,7 +3378,6 @@ fn offline_pod_bundle_window_navigates_edits_saves_and_guards_quit() {
     assert!(!app.podxt().pod_library.is_dirty(1));
 
     click_pod(&context, &mut app, "save-pod");
-    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&blocked_path).unwrap(), b"preserve existing");
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     click_pod(&context, &mut app, "save-pod");
@@ -3633,7 +3630,6 @@ fn fixed_bank_reorder_controls_keep_selection_save_and_quit_state_offline() {
     app.request_close(&context);
     app.dialogs.queue_pod_save(Some(collision.clone()));
     click_prompt(&context, &mut app, "save");
-    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.test_pending().is_none());
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     assert_eq!(
@@ -5082,7 +5078,6 @@ fn mod_speed_bundle_gui_saves_without_overwrite_and_reopens() {
     );
 
     click_pod(&context, &mut app, "save-pod");
-    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),

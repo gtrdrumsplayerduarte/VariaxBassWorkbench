@@ -1249,6 +1249,7 @@ fn editor_output_replacement_requires_cli_flag_and_refuses_backups() {
 #[test]
 fn variax_new_cannot_replace_firmware_or_other_artifacts_in_a_regular_folder() {
     let fixture = Fixture::new();
+    let backup = BundleFile::new_default_bundle().unwrap();
     let firmware = b"FORM\0\0\0\x04VXFL";
     for (name, original) in [
         ("amp.vxf", firmware.as_slice()),
@@ -1256,7 +1257,8 @@ fn variax_new_cannot_replace_firmware_or_other_artifacts_in_a_regular_folder() {
         ("session-log.vwm", &b"{\"category\":\"ui\"}\n"[..]),
         ("saved-capture.vwm", &b"\xf0\x00\x01\x0c\xf7"[..]),
         ("archive.vwm", &b"PK\x03\x04"[..]),
-        ("Variax backup.vwb", BANK),
+        ("my-guitar.vwb", backup.as_bytes()),
+        ("library-with-model-extension.vwm", backup.as_bytes()),
     ] {
         fixture.put(name, original);
         fixture.refused(
@@ -1265,4 +1267,17 @@ fn variax_new_cannot_replace_firmware_or_other_artifacts_in_a_regular_folder() {
         );
         assert_eq!(fixture.read(name), original);
     }
+    fixture.refused(
+        &[
+            "variax",
+            "new",
+            "bank",
+            "my-guitar.vwb",
+            "--author",
+            "Different",
+            "--replace",
+        ],
+        "Cannot replace",
+    );
+    assert_eq!(fixture.read("my-guitar.vwb"), backup.as_bytes());
 }

@@ -34,7 +34,7 @@ pub(super) fn print_help() -> Result<(), CommandError> {
          STRING is 0 (low E) through 5 (high E). Mix uses fractions from 0 to 1.\n\
          Use 'variax tunings' for built-in names and 'variax models' for supported model IDs.\n\
          Use --slot before the edits to select the model in a bank or collection.\n\
-         --output creates a new file unless --replace is supplied. --save --confirm replaces the opened file if eligible.\n\
+         --output creates a new file. --replace permits replacing an eligible model only. --save --confirm replaces the opened file if eligible.\n\
          --cancel exits before opening or writing any files."
     )?;
     Ok(())

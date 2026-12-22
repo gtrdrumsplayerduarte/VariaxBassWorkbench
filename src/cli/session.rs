@@ -38,7 +38,7 @@ Paths are relative to the working directory. Use single quotes around Windows pa
   tab [ID]                              List tabs or select one
   window [editor | librarian | hide-librarian]  Inspect or change the active editor and librarian view
   save --confirm                        Save an active Variax tab to its source
-  save-as FILE [--replace]              Save a copy (replacement requires --replace)
+  save-as FILE [--replace]              Save a copy (preset replacement requires --replace)
   undo | redo | revert-to-original      Use the active tab's history
   undo | redo | revert-to-original --live [--unit ID] --yes --confirm
                                         Restore the Variax working buffer before updating the tab

@@ -135,9 +135,15 @@ pub fn save_editor_copy(path: &Path, bytes: &[u8], replace: bool) -> Result<(), 
         Err(error) if error.kind() == io::ErrorKind::NotFound => return save_new(path, bytes),
         Err(error) => return Err(error.to_string()),
     };
-    let (canonical, original) = crate::shared::file::editor_copy_target(path).map_err(|()| {
+    let replacement = match (bytes.get(..4), bytes.get(8..12)) {
+        (Some(b"H5EP"), _) | (Some(b"FORM"), Some(b"L6PA" | b"L6AS" | b"L6FS" | b"WB2P")) => {
+            crate::shared::file::editor_copy_target(path)
+        }
+        _ => Err(()),
+    };
+    let (canonical, original) = replacement.map_err(|()| {
         Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Refused);
-        "Cannot replace this file. Choose a valid preset, bank or collection outside backups, logs, captures, vendor archives and firmware.".to_owned()
+        "Cannot replace this file. Choose a new filename, or select an eligible model or preset outside protected folders.".to_owned()
     })?;
     replace_checked(&canonical, &original, bytes, metadata.permissions())?;
     Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Replaced);

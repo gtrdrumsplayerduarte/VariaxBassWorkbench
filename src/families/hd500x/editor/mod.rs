@@ -2324,12 +2324,17 @@ impl HdEditor {
         };
         let completed = operation.clone();
         let discarded = operation.clone();
+        let request = crate::editor::PickRequest::SaveTone {
+            name: suggested.into(),
+        };
+        let request = if matches!(file, HdEditFile::H5ep(_)) {
+            request.editor_save(false)
+        } else {
+            request
+        };
         let started = services.request_picker_with_discard::<Self>(
             ctx,
-            crate::editor::PickRequest::SaveTone {
-                name: suggested.into(),
-            }
-            .editor_save(false),
+            request,
             move |editor, path, services| {
                 let record = |phase, disposition| {
                     record_hd_file(&completed, input, command, phase, disposition)

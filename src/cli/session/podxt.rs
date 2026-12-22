@@ -63,7 +63,7 @@ pub(super) const HELP: &str = "PODxt commands for the active tab (positions are 
   podxt library-browser rename-tone ID BANK:TONE NAME
   podxt library-browser history ID undo|redo|revert-to-original
   podxt library-browser save ID --confirm
-  podxt library-browser save-copy ID FILE [--replace]
+  podxt library-browser save-copy ID FILE
   podxt playing-copy BACKUP [--cancel | --discard --confirm | --save-as FILE]
                                         Edit the captured playing tone in a file draft
   podxt playing                         Inspect the captured playing tone, retaining the draft
@@ -758,17 +758,13 @@ impl Draft {
                 result?;
                 Ok("Saved the library browser.\n".into())
             }
-            [command, id, path, flags @ ..]
-                if command == "save-copy"
-                    && (flags.is_empty() || matches!(flags, [flag] if flag == "--replace")) =>
-            {
+            [command, id, path] if command == "save-copy" => {
                 let path = output_path(path)?;
                 let browser = self.browser_mut(id)?;
-                let result = variax_workbench::document::save_editor_copy(
-                    path,
-                    browser.library.as_bytes(),
-                    !flags.is_empty(),
-                );
+                let result = browser
+                    .library
+                    .save_copy(path)
+                    .map_err(|error| error.detail());
                 record(operation, PodxtAction::SaveLibraryCopy, outcome(&result));
                 result?;
                 browser.source = path.canonicalize().unwrap_or_else(|_| path.to_owned());

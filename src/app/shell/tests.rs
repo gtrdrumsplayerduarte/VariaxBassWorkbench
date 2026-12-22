@@ -311,7 +311,6 @@ fn same_family_tabs_keep_separate_documents_and_dirty_close_resolves_one_tab() {
     app.close_tab(first, &ctx);
     assert_eq!(app.tabs.active, Some(first));
     click_prompt(&ctx, &mut app, "save");
-    click_prompt(&ctx, &mut app, "cancel-file-replacement");
     assert_eq!(app.closing_tab, None);
     assert_eq!(fs::read(collision).unwrap(), b"keep");
     assert!(app.tabs.entries[0].editor.dirty());
@@ -2044,11 +2043,8 @@ fn workbench_hd_dirty_bank_save_as_keeps_selection_and_history_through_failures(
     assert_ne!(edited, 0.0);
     assert!(app.tabs.entries[0].editor.dirty());
 
-    for (cancel_replace, failure) in [(false, false), (true, false), (false, true)] {
+    for failure in [false, true, true] {
         click_family_command(&ctx, &mut app, "Save Bank As…");
-        if cancel_replace {
-            click_prompt(&ctx, &mut app, "cancel-file-replacement");
-        }
         let editor = app.tabs.entries[0].editor.as_ref();
         assert_eq!(editor.source_path(), Some(source.as_path()));
         assert!(editor.dirty());

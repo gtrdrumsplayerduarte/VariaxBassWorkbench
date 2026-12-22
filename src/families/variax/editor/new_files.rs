@@ -135,8 +135,12 @@ impl VariaxEditor {
         let request = PickRequest::SaveWorkbenchFile {
             name: suggested.into(),
             extension: extension.into(),
-        }
-        .editor_save(true);
+        };
+        let request = if matches!(kind, FileKind::Model) {
+            request.editor_save(true)
+        } else {
+            request
+        };
         diagnostics::request_picker(
             services,
             ctx,
@@ -147,7 +151,7 @@ impl VariaxEditor {
                     return Disposition::Cancelled;
                 };
                 editor.queue_new_file(NewFile {
-                    path,
+                    path: super::slot_files::with_file_extension(path, extension),
                     replace: services.replace_selected_file,
                     contents: NewFileContents::Template(kind),
                 })

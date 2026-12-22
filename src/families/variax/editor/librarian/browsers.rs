@@ -558,20 +558,16 @@ impl VariaxEditor {
                 PickRequest::SaveWorkbenchFile {
                     name: format!("{name}.{extension}"),
                     extension: extension.into(),
-                }
-                .editor_save(true),
+                },
                 Command::SaveLibraryBrowserAs,
-                move |editor, path, services| {
+                move |editor, path, _| {
                     let Some(path) = path else {
                         return Disposition::Cancelled;
                     };
                     if !editor.librarian.browsers.documents.contains_key(&id) {
                         return Disposition::Cancelled;
                     }
-                    match editor
-                        .browser_document_mut(id)
-                        .save_as_with_replace(&path, services.replace_selected_file)
-                    {
+                    match editor.browser_document_mut(id).save_as(&path) {
                         Ok(()) => {
                             editor.accept_browser_source(id);
                             editor.error = None;

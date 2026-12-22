@@ -30,7 +30,10 @@ pub(super) fn run(
             (Some(source), Some(destination), false)
         }
         (true, [source, destination, flag])
-            if path_arg(source) && path_arg(destination) && flag == "--replace" =>
+            if kind == Preset
+                && path_arg(source)
+                && path_arg(destination)
+                && flag == "--replace" =>
         {
             (Some(source), Some(destination), true)
         }

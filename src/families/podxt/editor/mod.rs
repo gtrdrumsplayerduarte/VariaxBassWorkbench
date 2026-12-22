@@ -3931,9 +3931,15 @@ impl PodxtEditor {
         }
         let discarded = log.clone();
         let is_bundle = self.pod_bundle.is_some();
+        let request = crate::editor::PickRequest::SaveTone { name };
+        let request = if is_bundle {
+            request
+        } else {
+            request.editor_save(false)
+        };
         services.request_picker_with_discard::<Self>(
             ctx,
-            crate::editor::PickRequest::SaveTone { name }.editor_save(false),
+            request,
             move |editor, path, services| {
                 let outcome = if let Some(path) = path {
                     match pod_preset::save_podxt_draft_copy_with_replace(

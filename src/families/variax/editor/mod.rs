@@ -844,8 +844,12 @@ impl VariaxEditor {
         let request = PickRequest::SaveWorkbenchFile {
             name: patch_filename(name, extension),
             extension: extension.into(),
-        }
-        .editor_save(true);
+        };
+        let request = if extension == "vwm" {
+            request.editor_save(true)
+        } else {
+            request
+        };
         let continuation_ctx = ctx.clone();
         let closing = matches!(self.pending, Some(GuitarPending::Quit));
         let started = diagnostics::request_picker(
@@ -1871,8 +1875,7 @@ impl VariaxEditor {
             PickRequest::SaveWorkbenchFile {
                 name: format!("Variax Library.{extension}"),
                 extension: extension.into(),
-            }
-            .editor_save(true),
+            },
             Command::SaveAs,
             move |editor, path, services| {
                 let Some(path) = path else {

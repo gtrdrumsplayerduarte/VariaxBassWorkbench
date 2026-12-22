@@ -18,7 +18,7 @@ fn every_document_save_failure_leaves_only_the_original() {
         let replaced = fail_at(stage, || {
             crate::shared::file::replace_editor_file(&original, baseline, b"new")
         });
-        let editor_copy = fail_at(stage, || save_editor_copy(&original, b"new", true));
+        let editor_copy = fail_at(stage, || save_editor_copy(&original, baseline, true));
         for result in [new, named.map(|_| ()), opened, replaced, editor_copy] {
             assert!(result.unwrap_err().contains(&format!("{stage:?}")));
         }
@@ -152,9 +152,13 @@ fn confirmed_replacement_refuses_protected_paths() {
         let path = protected.join("existing.vwm");
         fs::write(&path, b"keep").unwrap();
         assert!(
-            save_editor_copy(&path, b"new", true)
-                .unwrap_err()
-                .contains("Cannot replace")
+            save_editor_copy(
+                &path,
+                include_bytes!("../../../tests/fixtures/synthetic-host-preset.vwm"),
+                true
+            )
+            .unwrap_err()
+            .contains("Cannot replace")
         );
         assert_eq!(fs::read(&path).unwrap(), b"keep");
     }
@@ -174,7 +178,8 @@ fn confirmed_replacement_refuses_artifacts_outside_protected_folders() {
         ("capture.vwm", &b"\xf0\x00\x01\x0c\xf7"[..]),
         ("malformed.vwm", malformed_model.as_slice()),
         ("preset-with-protected-extension.jsonl", model.as_slice()),
-        ("Variax backup 20261221.vwb", bank.as_slice()),
+        ("my-guitar.vwb", bank.as_slice()),
+        ("renamed-library.vwm", bank.as_slice()),
     ] {
         let path = directory.path().join(name);
         fs::write(&path, original).unwrap();

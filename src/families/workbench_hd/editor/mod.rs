@@ -300,8 +300,12 @@ impl WorkbenchHdTab {
         let request = PickRequest::SaveWorkbenchFile {
             name,
             extension: kind.extension().into(),
-        }
-        .editor_save(false);
+        };
+        let request = if kind == FileKind::Preset {
+            request.editor_save(false)
+        } else {
+            request
+        };
         let completion = invocation.clone();
         let discarded = invocation.clone();
         let started = services.request_picker_with_discard(

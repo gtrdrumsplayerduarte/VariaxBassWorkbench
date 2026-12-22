@@ -202,8 +202,8 @@ variax-workbench workbench-hd edit library.bun --slot 0 1 --set BODY 5 float 0.2
 ```
 
 The Open commands validate the selected container and list the preset names.
-Save As uses the output path you supply. Add `--replace` to replace an
-existing eligible destination.
+Save Preset As uses `--replace` to replace an eligible existing preset.
+Save Bank As and Save Bundle As require a new destination.
 Use `--cancel` in place of the Open path or the Save As output path to cancel.
 On the desktop, each Open action starts a new tab. Save Bundle As suggests
 the open bundle’s filename. Append `--save-as OUTPUT [--replace]` to `edit` to save the

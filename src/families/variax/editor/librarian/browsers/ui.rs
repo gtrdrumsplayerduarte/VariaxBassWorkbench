@@ -613,19 +613,16 @@ impl VariaxEditor {
                     PickRequest::SaveWorkbenchFile {
                         name: format!("Variax Library.{extension}"),
                         extension: extension.into(),
-                    }
-                    .editor_save(true),
+                    },
                     Command::SaveLibraryBrowserAs,
-                    |editor, path, services| {
+                    |editor, path, _| {
                         let Some(path) = path else {
                             return Disposition::Cancelled;
                         };
                         let Some(parked) = editor.parked_library.as_mut() else {
                             return Disposition::Cancelled;
                         };
-                        let result = parked
-                            .document
-                            .save_as_with_replace(&path, services.replace_selected_file);
+                        let result = parked.document.save_as(&path);
                         if result.is_ok() {
                             parked.path = Some(parked.document.source.clone());
                         }
