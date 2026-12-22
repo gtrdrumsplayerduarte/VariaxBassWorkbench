@@ -88,7 +88,10 @@ impl Snapshot {
 enum ListenEnd {
     Busy,
     Stopped,
-    #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+    #[cfg(all(
+        not(test),
+        any(target_os = "linux", target_os = "macos", target_os = "windows")
+    ))]
     Detached,
     Yielded,
     IdentityMiss(line6_devices::family::variax::FollowIdentityMiss),
@@ -678,7 +681,10 @@ impl Follow {
                 });
                 let disposition = match &result {
                     Ok(_) if detached => None,
-                    #[cfg(all(not(test), any(target_os = "linux", target_os = "macos")))]
+                    #[cfg(all(
+                        not(test),
+                        any(target_os = "linux", target_os = "macos", target_os = "windows")
+                    ))]
                     Ok(ListenEnd::Detached) => None,
                     Ok(ListenEnd::IdentityMiss(_)) => None,
                     Ok(ListenEnd::Yielded) => Some(ConnectionOutcome::Yielded),
