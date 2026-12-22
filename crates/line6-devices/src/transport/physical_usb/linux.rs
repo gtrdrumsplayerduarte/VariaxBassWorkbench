@@ -12,6 +12,7 @@ fn parse(packet: &[u8]) -> Option<PhysicalUsbEvent> {
     let mut usb = false;
     let mut device = false;
     let mut vendor = None;
+    let mut address = None;
     for field in fields {
         match field {
             b"SUBSYSTEM=usb" => usb = true,
@@ -20,13 +21,23 @@ fn parse(packet: &[u8]) -> Option<PhysicalUsbEvent> {
                 let product = std::str::from_utf8(&product[8..]).ok()?;
                 vendor = u16::from_str_radix(product.split('/').next()?, 16).ok();
             }
+            address_field if address_field.starts_with(b"DEVNUM=") => {
+                address = std::str::from_utf8(&address_field[7..])
+                    .ok()
+                    .and_then(|value| value.parse().ok());
+            }
             _ => {}
         }
     }
+    // The final DEVPATH component is the name in /sys/bus/usb/devices.
+    let (_, name) = path.rsplit_once('/')?;
     (usb && device && vendor == Some(LINE6_VENDOR) && path.starts_with("/devices/")).then(|| {
         PhysicalUsbEvent {
             change,
-            attachment: Attachment::LinuxDevpath(path.into()),
+            attachment: Attachment::LinuxDevice {
+                path: name.into(),
+                address,
+            },
         }
     })
 }

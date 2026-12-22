@@ -1337,6 +1337,12 @@ impl DetectionService {
             .retain(|_, (key, _)| !identity.matches(key));
     }
 
+    pub fn physical_usb_stream_lost(&mut self) {
+        // A lost stream may have skipped an add. Let a fresh passive scan
+        // verify the returned device under a new attachment generation.
+        self.retired_usb.clear();
+    }
+
     fn apply_inventory(
         &mut self,
         scan: Scan,

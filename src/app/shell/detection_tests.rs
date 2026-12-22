@@ -155,48 +155,51 @@ fn fixture() -> (egui::Context, Workbench, FakePresence) {
 #[test]
 fn physical_usb_event_burst_retires_and_reidentifies_between_polls() {
     use super::super::detection::SimulatedJobKind;
-    use variax_workbench::attachment_key::{PhysicalUsbEvent, PhysicalUsbIdentity};
+    use line6_devices::transport::physical_usb::{Attachment, Change, Monitor, PhysicalUsbEvent};
 
-    for registry_id in [None, Some(30)] {
+    for attachment in [
+        Attachment::LinuxDevice {
+            path: "8-2.1".into(),
+            address: Some(10),
+        },
+        Attachment::MacRegistryId(30),
+        Attachment::WindowsInstance(r"usb\vid_0e41&pid_4650\podxt".into()),
+    ] {
         let (ctx, mut app, source) = fixture();
-        source.0.borrow_mut().registry_id = registry_id;
         source.usb(true, false);
+        let path = match &attachment {
+            Attachment::MacRegistryId(id) => {
+                source.0.borrow_mut().registry_id = Some(*id);
+                "8-2.1"
+            }
+            Attachment::WindowsInstance(_) => {
+                let path = r"USB\VID_0E41&PID_4650\Podxt";
+                source.0.borrow_mut().usb[0].sysfs_name = path.into();
+                path
+            }
+            Attachment::LinuxDevice { path, .. } => path,
+        };
         tick(&ctx, &mut app);
-        let old = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+        let old = app.detection.as_ref().unwrap().attachment_key(path);
         source.guitar(old.clone());
         tick(&ctx, &mut app);
         let (_, tab, device) = entries(&app)[0];
         assert!(device.verified_attachment().is_some());
-        let identity = registry_id.map_or_else(
-            || PhysicalUsbIdentity::Path {
-                path: old.path.clone(),
-                address: old.address,
-            },
-            PhysicalUsbIdentity::RegistryId,
-        );
         let scans = source.0.borrow().reads;
         let identity_jobs = source.0.borrow().completed.len();
 
-        // Deliver the fake source's 20 ms burst as one UI batch. The passive
-        // source keeps listing the same path, address and registry ID.
-        let events = [
-            (Duration::ZERO, PhysicalUsbEvent::Removed(identity.clone())),
-            (Duration::from_millis(20), PhysicalUsbEvent::Added(identity)),
-        ];
-        assert!(events[1].0 - events[0].0 < Duration::from_millis(50));
-        for (_, event) in events {
-            let removed = matches!(event, PhysicalUsbEvent::Removed(_));
-            app.physical_usb_event(&ctx, event);
-            if removed {
-                let (_, old_tab, old_device) = entries(&app)[0];
-                assert_eq!(old_tab, tab);
-                assert_eq!(old_device.connection, Connection::Disconnected);
-                assert!(old_device.verified_attachment().is_none());
-                assert_eq!(source.0.borrow().reads, scans);
-            }
-        }
+        // Queue the two events from a 20 ms replug before any inventory poll.
+        // The fixture still lists the same topology and address in its snapshots.
+        let events = [Change::Removed, Change::Added].map(|change| {
+            Ok(PhysicalUsbEvent {
+                change,
+                attachment: attachment.clone(),
+            })
+        });
+        app.physical_usb = Some(Monitor::fixture(events));
+        app.poll_detection(&ctx);
 
-        let returned = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+        let returned = app.detection.as_ref().unwrap().attachment_key(path);
         assert_eq!(source.0.borrow().reads, scans + 1);
         assert_eq!(returned.path, old.path);
         assert_eq!(returned.address, old.address);
@@ -205,7 +208,7 @@ fn physical_usb_event_burst_retires_and_reidentifies_between_polls() {
         assert!(entries(&app)[0].2.verified_attachment().is_none());
 
         source.guitar(returned.clone());
-        if registry_id.is_some() {
+        if old.registry_id.is_some() {
             app.detection.as_mut().unwrap().make_mac_identity_due();
         }
         tick(&ctx, &mut app);
@@ -220,6 +223,37 @@ fn physical_usb_event_burst_retires_and_reidentifies_between_polls() {
                 .any(|job| { job.kind == SimulatedJobKind::Initial && job.attachment == returned })
         );
     }
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn physical_usb_stream_loss_after_remove_recovers_through_passive_inventory() {
+    use line6_devices::transport::physical_usb::{Attachment, Change, Monitor, PhysicalUsbEvent};
+
+    let (ctx, mut app, source) = fixture();
+    source.usb(true, false);
+    tick(&ctx, &mut app);
+    let old = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+    source.guitar(old.clone());
+    tick(&ctx, &mut app);
+    let removed = PhysicalUsbEvent {
+        change: Change::Removed,
+        attachment: Attachment::LinuxDevice {
+            path: old.path.clone(),
+            address: old.address,
+        },
+    };
+    app.physical_usb = Some(Monitor::fixture([Ok(removed)]));
+    app.next_detection = Instant::now() + Duration::from_secs(5);
+    app.poll_detection(&ctx);
+    assert_ne!(entries(&app)[0].2.connection, Connection::Present);
+    app.physical_usb = Some(Monitor::fixture([Err(
+        std::io::ErrorKind::BrokenPipe.into()
+    )]));
+    app.poll_detection(&ctx);
+    assert!(app.physical_usb.is_none());
+    let returned = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+    assert_ne!(returned.generation, old.generation);
 }
 
 #[test]

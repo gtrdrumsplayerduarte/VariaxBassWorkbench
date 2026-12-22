@@ -1,19 +1,12 @@
 use super::*;
 
-pub(super) fn interface_event(change: Change, link: &[u16]) -> Option<PhysicalUsbEvent> {
-    let end = link.iter().position(|unit| *unit == 0)?;
-    let link = String::from_utf16(&link[..end]).ok()?.to_ascii_lowercase();
-    let ids = link.strip_prefix(r"\\?\usb#")?.split('#').next()?;
-    let (vendor, product) = ids.split_once("&pid_")?;
-    if u16::from_str_radix(vendor.strip_prefix("vid_")?, 16).ok()? != LINE6_VENDOR
-        || product.len() != 4
-        || u16::from_str_radix(product, 16).is_err()
-    {
-        return None;
-    }
+pub(super) fn instance_event(change: Change, instance: &[u16]) -> Option<PhysicalUsbEvent> {
+    let end = instance.iter().position(|unit| *unit == 0)?;
+    let instance = String::from_utf16(&instance[..end]).ok()?;
+    let observation = crate::transport::windows_inventory::classify_instance(&instance)?;
     Some(PhysicalUsbEvent {
         change,
-        attachment: Attachment::WindowsInterface(link),
+        attachment: Attachment::WindowsInstance(observation.instance),
     })
 }
 
@@ -26,9 +19,7 @@ mod native {
     use std::ptr;
     use std::sync::mpsc;
     use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
-    use windows_sys::core::GUID;
 
-    const USB_DEVICE_INTERFACE: GUID = GUID::from_u128(0xa5dcbf10_6530_11d2_901f_00c04fb951ed);
     type Sender = mpsc::Sender<PhysicalUsbEvent>;
 
     struct Subscription {
@@ -64,12 +55,8 @@ mod native {
         let sender = Box::new(sender);
         let filter = CM_NOTIFY_FILTER {
             cbSize: size_of::<CM_NOTIFY_FILTER>() as u32,
-            FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE,
-            u: CM_NOTIFY_FILTER_0 {
-                DeviceInterface: CM_NOTIFY_FILTER_0_0 {
-                    ClassGuid: USB_DEVICE_INTERFACE,
-                },
-            },
+            FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINSTANCE,
+            Flags: CM_NOTIFY_FILTER_FLAG_ALL_DEVICE_INSTANCES,
             ..Default::default()
         };
         let mut handle = ptr::null_mut();
@@ -113,25 +100,25 @@ mod native {
         size: u32,
     ) -> u32 {
         let change = match action {
-            CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL => Change::Added,
-            CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL => Change::Removed,
+            CM_NOTIFY_ACTION_DEVICEINSTANCEENUMERATED => Change::Added,
+            CM_NOTIFY_ACTION_DEVICEINSTANCEREMOVED => Change::Removed,
             _ => return 0,
         };
-        const OFFSET: usize = offset_of!(CM_NOTIFY_EVENT_DATA, u)
-            + offset_of!(CM_NOTIFY_EVENT_DATA_0_0, SymbolicLink);
+        const OFFSET: usize =
+            offset_of!(CM_NOTIFY_EVENT_DATA, u) + offset_of!(CM_NOTIFY_EVENT_DATA_0_2, InstanceId);
         let size = size as usize;
         if data.is_null() || size < OFFSET + size_of::<u16>() {
             return 0;
         }
-        // SAFETY: This registration only receives interface data. The callback
+        // SAFETY: This registration only receives device instance data. The callback
         // supplies the byte length of the variable-size record.
-        let link = unsafe {
+        let instance = unsafe {
             std::slice::from_raw_parts(
                 data.cast::<u8>().add(OFFSET).cast::<u16>(),
                 (size - OFFSET) / size_of::<u16>(),
             )
         };
-        if let Some(event) = interface_event(change, link) {
+        if let Some(event) = instance_event(change, instance) {
             // SAFETY: The subscription retains the sender through callback completion.
             let _ = unsafe { &*context.cast::<Sender>() }.send(event);
         }

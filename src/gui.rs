@@ -537,6 +537,7 @@ struct Workbench {
     startup_connection: bool,
     connection_inventory: shell::ConnectionInventory,
     detection: Option<DetectionService>,
+    physical_usb: Option<line6_devices::transport::physical_usb::Monitor>,
     detect_confirmation: Option<DetectConfirmation>,
     inventory_refresh: detection::InventoryRefresh,
     next_detection: Instant,

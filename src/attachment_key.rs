@@ -11,6 +11,8 @@ pub enum PhysicalUsbIdentity {
     Path { path: String, address: Option<u8> },
     /// macOS notifications identify the particular I/O Registry object.
     RegistryId(u64),
+    /// Windows inventory and Configuration Manager share a device instance ID.
+    WindowsInstance(String),
 }
 
 impl PhysicalUsbIdentity {
@@ -21,6 +23,7 @@ impl PhysicalUsbIdentity {
                     && address.is_none_or(|address| attachment.address == Some(address))
             }
             Self::RegistryId(id) => attachment.registry_id == Some(*id),
+            Self::WindowsInstance(instance) => attachment.path.eq_ignore_ascii_case(instance),
         }
     }
 }
@@ -31,4 +34,22 @@ impl PhysicalUsbIdentity {
 pub enum PhysicalUsbEvent {
     Added(PhysicalUsbIdentity),
     Removed(PhysicalUsbIdentity),
+}
+
+impl From<line6_devices::transport::physical_usb::PhysicalUsbEvent> for PhysicalUsbEvent {
+    fn from(event: line6_devices::transport::physical_usb::PhysicalUsbEvent) -> Self {
+        use line6_devices::transport::physical_usb::{Attachment, Change};
+
+        let identity = match event.attachment {
+            Attachment::LinuxDevice { path, address } => {
+                PhysicalUsbIdentity::Path { path, address }
+            }
+            Attachment::MacRegistryId(id) => PhysicalUsbIdentity::RegistryId(id),
+            Attachment::WindowsInstance(id) => PhysicalUsbIdentity::WindowsInstance(id),
+        };
+        match event.change {
+            Change::Added => Self::Added(identity),
+            Change::Removed => Self::Removed(identity),
+        }
+    }
 }

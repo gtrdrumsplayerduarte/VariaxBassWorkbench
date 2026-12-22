@@ -27,9 +27,9 @@ fn assert_burst(source: impl EventSource + 'static, removed: Attachment, added: 
 #[test]
 fn linux_keeps_both_usb_uevents_between_polls() {
     let mut packets = [
-        b"remove@/devices/pod\0SUBSYSTEM=usb\0DEVTYPE=usb_device\0PRODUCT=e41/4650/1\0".as_slice(),
-        b"add@/devices/other\0SUBSYSTEM=usb\0DEVTYPE=usb_interface\0PRODUCT=e41/4650/1\0",
-        b"add@/devices/pod\0SUBSYSTEM=usb\0DEVTYPE=usb_device\0PRODUCT=e41/4650/1\0",
+        b"remove@/devices/pci0000:00/usb8/8-2/8-2.1\0SUBSYSTEM=usb\0DEVTYPE=usb_device\0PRODUCT=e41/4650/1\0DEVNUM=010\0".as_slice(),
+        b"add@/devices/other\0SUBSYSTEM=usb\0DEVTYPE=usb_interface\0PRODUCT=e41/4650/1\0DEVNUM=010\0",
+        b"add@/devices/pci0000:00/usb8/8-2/8-2.1\0SUBSYSTEM=usb\0DEVTYPE=usb_device\0PRODUCT=e41/4650/1\0DEVNUM=010\0",
     ]
     .into_iter()
     .zip([BURST[0], Duration::from_millis(10), BURST[1]]);
@@ -43,7 +43,10 @@ fn linux_keeps_both_usb_uevents_between_polls() {
                 packet.len()
             }))
     });
-    let pod = Attachment::LinuxDevpath("/devices/pod".into());
+    let pod = Attachment::LinuxDevice {
+        path: "8-2.1".into(),
+        address: Some(10),
+    };
     assert_burst(source, pod.clone(), pod);
 }
 
@@ -62,28 +65,28 @@ fn macos_keeps_both_iokit_callbacks_between_polls() {
 }
 
 #[test]
-fn windows_keeps_both_interface_callbacks_between_polls() {
-    let link = r"\\?\USB#VID_0E41&PID_4650#podxt#{guid}";
+fn windows_keeps_both_instance_callbacks_between_polls() {
+    let link = r"USB\VID_0E41&PID_4650\podxt";
     let wide: Vec<_> = link.encode_utf16().chain([0]).collect();
     let (sender, source) = native_queue(|event| event);
     for (change, at) in [Change::Removed, Change::Added].into_iter().zip(BURST) {
         assert!(at < Duration::from_millis(50));
         sender
-            .send(windows::interface_event(change, &wide).unwrap())
+            .send(windows::instance_event(change, &wide).unwrap())
             .unwrap();
     }
-    let pod = Attachment::WindowsInterface(link.to_ascii_lowercase());
+    let pod = Attachment::WindowsInstance(link.into());
     assert_burst(source, pod.clone(), pod);
 }
 
 #[test]
-fn windows_rejects_unrelated_and_incomplete_interface_ids() {
+fn windows_rejects_unrelated_and_incomplete_instance_ids() {
     for link in [
-        r"\\?\USB#VID_1234&PID_4650#other",
-        r"\\?\USB#VID_0E41&PID_4650&MI_00#child",
-        r"\\?\USB#VID_0E41&PID_#truncated",
+        r"USB\VID_1234&PID_4650\other",
+        r"USB\VID_0E41&PID_4650&MI_00\child",
+        r"USB\VID_0E41&PID_\truncated",
     ] {
         let wide: Vec<_> = link.encode_utf16().chain([0]).collect();
-        assert_eq!(windows::interface_event(Change::Added, &wide), None);
+        assert_eq!(windows::instance_event(Change::Added, &wide), None);
     }
 }
