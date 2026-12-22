@@ -78,6 +78,7 @@ pub(super) struct DiscoveryProfile {
 }
 
 pub(crate) use variax_workbench::attachment_key::AttachmentKey;
+use variax_workbench::attachment_key::PhysicalUsbIdentity;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct DeviceKey {
@@ -1077,6 +1078,7 @@ enum LaunchRecovery {
 pub(super) struct DetectionService {
     source: inventory::Source,
     attachments: BTreeMap<String, Attachment>,
+    retired_usb: BTreeMap<String, (AttachmentKey, UsbId)>,
     known: BTreeMap<DeviceKey, DetectedDevice>,
     generation: u64,
     identify: Option<Identify>,
@@ -1148,6 +1150,7 @@ impl DetectionService {
         Self {
             source,
             attachments: BTreeMap::new(),
+            retired_usb: BTreeMap::new(),
             known: BTreeMap::new(),
             generation: 0,
             #[cfg(not(all(target_os = "windows", not(test))))]
@@ -1308,6 +1311,32 @@ impl DetectionService {
         self.apply_inventory(scan, profiles, now, snapshot, None)
     }
 
+    pub fn physical_usb_removed(
+        &mut self,
+        identity: &PhysicalUsbIdentity,
+        profiles: &[DiscoveryProfile],
+    ) -> Option<Vec<DetectedDevice>> {
+        let path = self.attachments.values().find_map(|attachment| {
+            identity
+                .matches(&attachment.key)
+                .then(|| attachment.key.path.clone())
+        })?;
+        let removed = self.attachments.remove(&path).expect("matched attachment");
+        self.retired_usb
+            .insert(path, (removed.key.clone(), Self::usb_id(&removed.usb)));
+        Self::retire_usb_attachment(self.trace_root.as_ref(), &removed);
+        self.reconcile_inventory_worker();
+        // Rebuild from the remaining cached devices without starting a scan
+        // or reinterpreting a physical notification as verification.
+        self.rebuild_devices(Scan::Automatic, profiles);
+        Some(self.known.values().cloned().collect())
+    }
+
+    pub fn physical_usb_added(&mut self, identity: &PhysicalUsbIdentity) {
+        self.retired_usb
+            .retain(|_, (key, _)| !identity.matches(key));
+    }
+
     fn apply_inventory(
         &mut self,
         scan: Scan,
@@ -1317,7 +1346,7 @@ impl DetectionService {
         scan_trace: Option<&TraceOperation>,
     ) -> Result<Vec<DetectedDevice>, MetadataError> {
         self.inventory_current = snapshot.is_ok();
-        let listed = match snapshot {
+        let mut listed = match snapshot {
             Ok(listed) => listed,
             Err(error) => {
                 for attachment in self.attachments.values_mut() {
@@ -1353,6 +1382,20 @@ impl DetectionService {
                 return Err(error);
             }
         };
+        // A scan can still list a removed device while native inventory
+        // catches up. Ignore that incarnation until an add or a changed
+        // snapshot supplies new presence evidence.
+        self.retired_usb.retain(|path, (key, id)| {
+            let still_lists_removed = listed.get(path).is_some_and(|observation| {
+                observation.address == key.address
+                    && observation.registry_id == key.registry_id
+                    && Self::usb_id(&observation.usb) == *id
+            });
+            if still_lists_removed {
+                listed.remove(path);
+            }
+            still_lists_removed
+        });
         let confirmed = match scan {
             Scan::Confirmed => scan_trace,
             Scan::Automatic => None,
@@ -1434,24 +1477,6 @@ impl DetectionService {
         // Published interface availability is independent of that identity.
         let mut previous = std::mem::take(&mut self.attachments);
         let trace_root = self.trace_root.clone();
-        let trace_presence = |key: &AttachmentKey, outcome| {
-            let endpoint = if key.standalone_variax {
-                Endpoint::Variax
-            } else {
-                Endpoint::Podxt
-            };
-            trace_root
-                .as_ref()
-                .map_or_else(
-                    || TraceOperation::begin(endpoint),
-                    |root| root.child(endpoint),
-                )
-                .connection(
-                    diagnostics::route(key, endpoint),
-                    ConnectionStage::Presence,
-                    outcome,
-                );
-        };
         for (path, observation) in listed {
             let inventory::Observation {
                 usb,
@@ -1475,7 +1500,8 @@ impl DetectionService {
                         existing.podxt_saves.interrupt();
                     }
                     if (existing.open_candidate != open_candidate) && existing.bridge.is_some() {
-                        trace_presence(
+                        Self::trace_usb_presence(
+                            trace_root.as_ref(),
                             &existing.key,
                             if open_candidate {
                                 ConnectionOutcome::Observed
@@ -1547,14 +1573,8 @@ impl DetectionService {
                                 reason,
                             );
                     }
-                    #[cfg(feature = "usb")]
                     if let Some(replaced) = &replaced {
-                        replaced.podxt_saves.interrupt();
-                    }
-                    if let Some(replaced) = &replaced
-                        && replaced.bridge.is_some()
-                    {
-                        trace_presence(&replaced.key, ConnectionOutcome::Detached);
+                        Self::retire_usb_attachment(trace_root.as_ref(), replaced);
                     }
                     self.generation += 1;
                     let key = AttachmentKey {
@@ -1566,7 +1586,11 @@ impl DetectionService {
                             == variax_workbench::device_probe::VARIAX_USB_INTERFACE,
                     };
                     if automatic {
-                        trace_presence(&key, ConnectionOutcome::Observed);
+                        Self::trace_usb_presence(
+                            trace_root.as_ref(),
+                            &key,
+                            ConnectionOutcome::Observed,
+                        );
                     }
                     Attachment {
                         key,
@@ -1593,12 +1617,45 @@ impl DetectionService {
             self.attachments.insert(path, attachment);
         }
         for removed in previous.values() {
-            if removed.bridge.is_some() {
-                trace_presence(&removed.key, ConnectionOutcome::Detached);
-            }
-            #[cfg(feature = "usb")]
-            removed.podxt_saves.interrupt();
+            Self::retire_usb_attachment(trace_root.as_ref(), removed);
         }
+        self.reconcile_inventory_worker();
+    }
+
+    fn trace_usb_presence(
+        trace: Option<&TraceOperation>,
+        key: &AttachmentKey,
+        outcome: ConnectionOutcome,
+    ) {
+        let endpoint = if key.standalone_variax {
+            Endpoint::Variax
+        } else {
+            Endpoint::Podxt
+        };
+        trace
+            .map_or_else(
+                || TraceOperation::begin(endpoint),
+                |root| root.child(endpoint),
+            )
+            .connection(
+                diagnostics::route(key, endpoint),
+                ConnectionStage::Presence,
+                outcome,
+            );
+    }
+
+    fn retire_usb_attachment(trace: Option<&TraceOperation>, removed: &Attachment) {
+        #[cfg(feature = "usb")]
+        removed.podxt_saves.interrupt();
+        if let Some(bridge) = &removed.bridge {
+            bridge.linux_guitar_watch.invalidate();
+            #[cfg(all(feature = "usb", any(test, target_os = "linux", target_os = "macos")))]
+            bridge.companion.stop();
+            Self::trace_usb_presence(trace, &removed.key, ConnectionOutcome::Detached);
+        }
+    }
+
+    fn reconcile_inventory_worker(&mut self) {
         if let Some(worker) = &mut self.worker {
             let same_attachment = self
                 .attachments

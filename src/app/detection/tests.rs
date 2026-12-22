@@ -1295,6 +1295,53 @@ fn failed_podxt_release_keeps_the_worker_route_and_suspends_detection() {
 }
 
 #[test]
+fn physical_usb_removal_rejects_stale_snapshots_and_passive_fallback_recovers() {
+    use variax_workbench::attachment_key::PhysicalUsbIdentity;
+
+    let profiles = super::super::registry::DEVICE_PROFILES;
+    let (mut service, state, job, now) = in_flight_with_registry(JobKind::Initial, None);
+    let wrong_address = PhysicalUsbIdentity::Path {
+        path: job.attachment.path.clone(),
+        address: Some(99),
+    };
+    assert!(
+        service
+            .physical_usb_removed(&wrong_address, profiles)
+            .is_none()
+    );
+    let identity = PhysicalUsbIdentity::Path {
+        path: job.attachment.path.clone(),
+        address: job.attachment.address,
+    };
+
+    assert!(
+        service
+            .physical_usb_removed(&identity, profiles)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        service
+            .refresh_at(Scan::Automatic, profiles, now)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        service.attachments.is_empty(),
+        "stale inventory must not resurrect the route"
+    );
+    state.set(InventoryState::Detached);
+    service.refresh_at(Scan::Automatic, profiles, now).unwrap();
+    state.set(InventoryState::Ready);
+    service.refresh_at(Scan::Automatic, profiles, now).unwrap();
+    assert_ne!(
+        service.attachment_key(&job.attachment.path).generation,
+        job.attachment.generation
+    );
+    assert!(service.attachments.contains_key(&job.attachment.path));
+}
+
+#[test]
 fn retired_usb_identity_reports_observed_detach_without_cleanup_error() {
     use variax_workbench::session_log::{SessionLog, Severity};
 

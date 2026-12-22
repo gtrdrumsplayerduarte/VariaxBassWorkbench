@@ -151,6 +151,77 @@ fn fixture() -> (egui::Context, Workbench, FakePresence) {
     (ctx, app, source)
 }
 
+#[cfg(feature = "usb")]
+#[test]
+fn physical_usb_event_burst_retires_and_reidentifies_between_polls() {
+    use super::super::detection::SimulatedJobKind;
+    use variax_workbench::attachment_key::{PhysicalUsbEvent, PhysicalUsbIdentity};
+
+    for registry_id in [None, Some(30)] {
+        let (ctx, mut app, source) = fixture();
+        source.0.borrow_mut().registry_id = registry_id;
+        source.usb(true, false);
+        tick(&ctx, &mut app);
+        let old = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+        source.guitar(old.clone());
+        tick(&ctx, &mut app);
+        let (_, tab, device) = entries(&app)[0];
+        assert!(device.verified_attachment().is_some());
+        let identity = registry_id.map_or_else(
+            || PhysicalUsbIdentity::Path {
+                path: old.path.clone(),
+                address: old.address,
+            },
+            PhysicalUsbIdentity::RegistryId,
+        );
+        let scans = source.0.borrow().reads;
+        let identity_jobs = source.0.borrow().completed.len();
+
+        // Deliver the fake source's 20 ms burst as one UI batch. The passive
+        // source keeps listing the same path, address and registry ID.
+        let events = [
+            (Duration::ZERO, PhysicalUsbEvent::Removed(identity.clone())),
+            (Duration::from_millis(20), PhysicalUsbEvent::Added(identity)),
+        ];
+        assert!(events[1].0 - events[0].0 < Duration::from_millis(50));
+        for (_, event) in events {
+            let removed = matches!(event, PhysicalUsbEvent::Removed(_));
+            app.physical_usb_event(&ctx, event);
+            if removed {
+                let (_, old_tab, old_device) = entries(&app)[0];
+                assert_eq!(old_tab, tab);
+                assert_eq!(old_device.connection, Connection::Disconnected);
+                assert!(old_device.verified_attachment().is_none());
+                assert_eq!(source.0.borrow().reads, scans);
+            }
+        }
+
+        let returned = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+        assert_eq!(source.0.borrow().reads, scans + 1);
+        assert_eq!(returned.path, old.path);
+        assert_eq!(returned.address, old.address);
+        assert_eq!(returned.registry_id, old.registry_id);
+        assert_ne!(returned.generation, old.generation);
+        assert!(entries(&app)[0].2.verified_attachment().is_none());
+
+        source.guitar(returned.clone());
+        if registry_id.is_some() {
+            app.detection.as_mut().unwrap().make_mac_identity_due();
+        }
+        tick(&ctx, &mut app);
+        let (_, returned_tab, device) = entries(&app)[0];
+        assert_eq!(returned_tab, tab);
+        assert_eq!(device.device.key.attachment, returned);
+        assert!(device.verified_attachment().is_some());
+        let snapshot = source.0.borrow();
+        assert!(
+            snapshot.completed[identity_jobs..]
+                .iter()
+                .any(|job| { job.kind == SimulatedJobKind::Initial && job.attachment == returned })
+        );
+    }
+}
+
 #[test]
 fn passive_unknown_and_ambiguous_rows_follow_hotplug() {
     let (ctx, mut app, source) = fixture();

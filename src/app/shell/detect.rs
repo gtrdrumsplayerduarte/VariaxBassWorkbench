@@ -4,6 +4,7 @@ use super::super::detection::AttachmentKey;
 use super::super::detection::MAC_DISCOVERY_INTERVAL;
 use super::super::tabs::{Connection, DeviceEvent};
 use super::*;
+use variax_workbench::attachment_key::PhysicalUsbEvent;
 use variax_workbench::session_log::{ConnectionOutcome, ConnectionRoute, ConnectionStage};
 use variax_workbench::ui::{chrome, theme};
 
@@ -23,6 +24,41 @@ pub(in crate::editor) enum DetectConfirmation {
 }
 
 impl Workbench {
+    /// Consume native USB events in delivery order, before polling inventory.
+    #[cfg_attr(
+        not(all(test, feature = "usb")),
+        allow(dead_code, reason = "#561 wires native sources to this entry point")
+    )]
+    pub(in crate::editor) fn physical_usb_event(
+        &mut self,
+        ctx: &egui::Context,
+        event: PhysicalUsbEvent,
+    ) {
+        let Some(service) = self.detection.as_mut() else {
+            return;
+        };
+        match event {
+            PhysicalUsbEvent::Removed(identity) => {
+                self.inventory_refresh.invalidate();
+                if let Some(devices) =
+                    service.physical_usb_removed(&identity, registry::DEVICE_PROFILES)
+                {
+                    self.reconcile_detected_devices(devices);
+                    ctx.request_repaint();
+                }
+            }
+            PhysicalUsbEvent::Added(identity) => {
+                service.physical_usb_added(&identity);
+                self.next_detection = Instant::now();
+                if self.has_prompt() || self.permit_close {
+                    self.inventory_refresh.invalidate();
+                } else {
+                    self.request_detection(ctx, Scan::Automatic);
+                }
+            }
+        }
+    }
+
     pub(super) fn poll_detection(&mut self, ctx: &egui::Context) {
         if self.has_prompt() || self.permit_close {
             return;
