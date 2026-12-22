@@ -2826,10 +2826,19 @@ mod tests {
                 follow.snapshot.tone = Some((44, now));
                 follow.snapshot.program = Some((Preset::new(3, 2).unwrap(), now - SLOT_SETTLE));
                 follow.snapshot.clip_until = Some(now + Duration::from_secs(10));
+                follow.snapshot.tuning_override = Some(should_show_pause);
                 let output = frame(&mut app);
                 assert!(has_text(&output, "Observed volume 28%"));
                 assert!(has_text(&output, "Observed tone 35%"));
                 assert!(has_text(&output, "Guitar preset"));
+                assert!(has_text(
+                    &output,
+                    if should_show_pause {
+                        "Guitar: alternate tuning on"
+                    } else {
+                        "Guitar: alternate tuning off"
+                    }
+                ));
                 assert_eq!(
                     has_text(&output, "Waiting for the rig"),
                     time_paused == Some(Duration::ZERO),

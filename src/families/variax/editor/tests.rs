@@ -1144,7 +1144,7 @@ fn delayed_save_and_close_waits_for_atomic_publication() {
 }
 
 #[test]
-fn tuning_off_warns_and_dims_but_keeps_hand_edits_audibly_off() {
+fn tuning_off_dims_rows_and_keeps_hand_edits_audibly_off() {
     const NOTICE: &str = "Alternate tuning is off: these offsets are saved but not played.";
     let (context, mut app) = app();
     app.variax_mut().open_example();
@@ -1167,7 +1167,7 @@ fn tuning_off_warns_and_dims_but_keeps_hand_edits_audibly_off() {
     app.variax_mut()
         .change(|preset| preset.set_enabled(TUNING, false));
     app.variax_mut().set_tuning([1, -1, 0, 0, 0, 0], false);
-    assert_eq!(rendered(&mut app), (true, true));
+    assert_eq!(rendered(&mut app), (false, true));
     assert_eq!(app.variax().integer(TUNING, 0x200000), Some(1));
     assert_eq!(app.variax().integer(TUNING, 0x200001), Some(-1));
     app.variax_mut().set_tuning([-2, 0, 0, 0, 0, 0], true);

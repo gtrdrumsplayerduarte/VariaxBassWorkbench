@@ -17,7 +17,7 @@ use super::body_canvas::fitted_stage;
 
 /// Compact Workbench tuning-strip geometry, in logical points.
 ///
-/// The status is outside the band; row rectangles overlay the fretboard diagram.
+/// Row rectangles overlay the fretboard diagram.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TuningBandLayout {
     pub scale: f32,
@@ -36,14 +36,13 @@ pub struct TuningBandLayout {
     pub reset: Rect,
     pub twelve_string: Option<Rect>,
     pub twelve_rows: Option<[Rect; 6]>,
-    pub status: Rect,
 }
 
 /// Fit the diagram and its controls together to the available region.
 pub fn tuning_band_layout(available: Rect, twelve_string: bool) -> TuningBandLayout {
     let available = finite_workspace(available);
     const WIDTH: f32 = 829.0;
-    const HEIGHT: f32 = 140.0;
+    const HEIGHT: f32 = 122.0;
     let fit = (available.width() / WIDTH).min(available.height() / HEIGHT);
     // Round inward so the last edge remains within the available rect.
     let scale = fit * (1.0 - f32::EPSILON * 4.0);
@@ -53,7 +52,7 @@ pub fn tuning_band_layout(available: Rect, twelve_string: bool) -> TuningBandLay
     let row_top = [37.0, 48.0, 59.0, 70.0, 81.0, 92.0];
     TuningBandLayout {
         scale,
-        band: rect(0.0, 0.0, WIDTH, 122.0),
+        band: rect(0.0, 0.0, WIDTH, HEIGHT),
         enable: rect(12.0, 7.0, 74.0, 20.0),
         presets: rect(109.0, 7.0, 69.0, 20.0),
         flat: rect(443.0, 7.0, 26.0, 25.0),
@@ -74,7 +73,6 @@ pub fn tuning_band_layout(available: Rect, twelve_string: bool) -> TuningBandLay
         twelve_string: twelve_string.then(|| rect(0.0, 37.0, 69.0, 85.0)),
         twelve_rows: twelve_string
             .then(|| std::array::from_fn(|i| rect(0.0, row_top[i], 69.0, 10.0))),
-        status: rect(13.0, 124.0, 735.0, 16.0),
     }
 }
 
@@ -97,7 +95,7 @@ pub const TUNING_BLOCK_HEIGHT: f32 = 300.0;
 /// The body keeps the rest. An even split of the short twelve-string workspace
 /// (944×297 under a 960×680 window) fitted the 426×412 photo to 145×141.
 const STACK_TUNING_SHARE: f32 = 0.38;
-/// Room for the tuning block and the two alternate-tuning notices below it.
+/// Room for the tuning block in the stacked layout.
 pub const BOTTOM_TUNING_HEIGHT: f32 = 340.0;
 /// Keep the inspector header and several rows usable above the tuning card.
 const MIN_UPPER_ROW_HEIGHT: f32 = 120.0;
@@ -180,8 +178,7 @@ pub fn bottom_band_regions(workspace: Rect, art: Vec2, twelve_string: bool) -> E
         vec2(workspace.width(), usable_height - upper_minimum),
     );
     let band = tuning_band_layout(available, twelve_string);
-    let desired_height = band.status.bottom() - available.top() + 24.0;
-    let tuning_height = desired_height.min(usable_height - upper_minimum);
+    let tuning_height = band.band.height();
     let tuning = Rect::from_min_max(
         Pos2::new(workspace.left(), workspace.bottom() - tuning_height),
         workspace.max,
@@ -354,8 +351,6 @@ mod tuning_band_tests {
                         (layout.fretboard.size() - vec2(708.0, 76.0) * layout.scale).length()
                             < 0.01
                     );
-                    assert!(viewport.contains_rect(layout.status));
-                    assert!(!layout.band.intersects(layout.status));
                     assert!(!layout.flat.intersects(layout.fretboard));
                     assert!(!layout.sharp.intersects(layout.fretboard));
                     for rect in [
@@ -409,7 +404,6 @@ mod tuning_band_tests {
         let layout = tuning_band_layout(available, true);
         assert!(layout.scale < 1.0);
         assert!(available.contains_rect(layout.band));
-        assert!(available.contains_rect(layout.status));
         assert!(
             (layout.fretboard.width() / layout.fretboard.height() - 708.0 / 76.0).abs() < 0.001
         );

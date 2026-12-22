@@ -979,16 +979,10 @@ impl VariaxEditor {
     pub(super) fn test_fretboard(&mut self, ui: &mut egui::Ui, can_edit: bool) {
         let width =
             variax_workbench::ui::editor_layout::twelve_string_column(self.has_twelve_string());
-        self.fretboard(ui, can_edit, width, false);
+        self.fretboard(ui, can_edit, width);
     }
 
-    pub(super) fn fretboard(
-        &mut self,
-        ui: &mut egui::Ui,
-        can_edit: bool,
-        twelve_width: f32,
-        _compact: bool,
-    ) {
+    pub(super) fn fretboard(&mut self, ui: &mut egui::Ui, can_edit: bool, twelve_width: f32) {
         let tuning = self
             .document
             .as_ref()
@@ -999,7 +993,7 @@ impl VariaxEditor {
         let twelve_string = twelve_width > 0.0;
         // Settle the panel's measured height and clipping on the first frame
         // and when a model adds or removes the secondary-string controls.
-        let show_off = tuning.is_some() && !enabled;
+        let dim_rows = tuning.is_some() && !enabled;
         let layout_id = ui.id().with("tuning-panel-layout");
         let remeasure = ui.data_mut(|cache| {
             if cache.get_temp::<bool>(layout_id) == Some(twelve_string) {
@@ -1049,7 +1043,7 @@ impl VariaxEditor {
         if twelve_string {
             self.twelve_string_panel(ui, &output, can_edit, complete_mix);
         }
-        if show_off {
+        if dim_rows {
             let [r, g, b, _] = theme::PANEL.to_array();
             let dim = Color32::from_rgba_unmultiplied(r, g, b, 96);
             if let (Some(first), Some(last)) = (output.rows.first(), output.rows.last()) {
@@ -1060,23 +1054,22 @@ impl VariaxEditor {
                 ui.painter().rect_filled(band, 0, dim);
             }
         }
-        paint_missing_tuning_symbols(ui, output.flat, output.sharp, complete_pitch);
-        // Keep room for the controls when Follow supplies an extra notice.
-        ui.add_visible(
-            show_off,
-            egui::Label::new("Alternate tuning is off: these offsets are saved but not played."),
-        );
         #[cfg(feature = "usb")]
-        {
-            let label = self.follow.tuning_label();
-            if self.follow.active() || label.is_some() {
-                ui.add_visible(
-                    label.is_some(),
-                    egui::Label::new(
-                        egui::RichText::new(label.unwrap_or("Guitar: alternate tuning off")).weak(),
-                    ),
-                );
-            }
+        if let Some(label) = self.follow.tuning_label() {
+            let notice = Rect::from_min_max(
+                Pos2::new(
+                    output.sharp.right() + ui.spacing().item_spacing.x,
+                    output.sharp.top(),
+                ),
+                Pos2::new(output.neck.right(), output.sharp.bottom()),
+            );
+            ui.painter().with_clip_rect(notice).text(
+                notice.left_center(),
+                egui::Align2::LEFT_CENTER,
+                label,
+                egui::TextStyle::Small.resolve(ui.style()),
+                ui.visuals().weak_text_color(),
+            );
         }
 
         #[cfg(test)]
@@ -1292,46 +1285,6 @@ impl VariaxEditor {
             },
             outcome,
         );
-    }
-}
-
-// Egui's default fonts may omit the two accidental glyphs. Preserve the
-// shared buttons and their keyboard targets, and draw the symbols in that case.
-fn paint_missing_tuning_symbols(ui: &egui::Ui, flat: Rect, sharp: Rect, enabled: bool) {
-    let font = egui::FontId::proportional(18.0);
-    for (rect, glyph) in [(flat, '♭'), (sharp, '♯')] {
-        if ui.fonts_mut(|fonts| fonts.has_glyph(&font, glyph)) {
-            continue;
-        }
-        let widgets = &ui.visuals().widgets;
-        let fill = if enabled && ui.rect_contains_pointer(rect) {
-            widgets.hovered.weak_bg_fill
-        } else {
-            widgets.inactive.weak_bg_fill
-        };
-        let center = rect.center();
-        let painter = ui.painter();
-        painter.rect_filled(
-            Rect::from_center_size(center, egui::vec2(14.0, 17.0)),
-            0,
-            fill,
-        );
-        let stroke = egui::Stroke::new(1.35_f32, if enabled { theme::TEXT } else { theme::DIM });
-        let at = |x, y| center + egui::vec2(x, y);
-        if glyph == '♭' {
-            painter.line_segment([at(-2.0, -6.5), at(-2.0, 5.5)], stroke);
-            painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
-                [at(-2.0, 0.0), at(4.0, -5.0), at(5.5, 0.5), at(-2.0, 5.5)],
-                false,
-                Color32::TRANSPARENT,
-                stroke,
-            ));
-        } else {
-            painter.line_segment([at(-2.0, -5.2), at(-2.0, 6.3)], stroke);
-            painter.line_segment([at(2.0, -6.3), at(2.0, 5.2)], stroke);
-            painter.line_segment([at(-4.7, -0.8), at(4.7, -3.0)], stroke);
-            painter.line_segment([at(-4.7, 3.0), at(4.7, 0.8)], stroke);
-        }
     }
 }
 
@@ -1890,7 +1843,7 @@ mod tests {
         assert_eq!(offsets(&app), [0; 6]);
         app.variax_mut().undo();
         assert_eq!(offsets(&app), [-2, 0, 0, 0, 0, 0]);
-        click(&ctx, &mut app, "Lock");
+        assert!(!app.variax().tuning_widgets["Lock"].is_positive());
         assert!(!app.variax().link_tuning_mix);
         click(&ctx, &mut app, "Low E shift");
         frame(

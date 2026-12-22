@@ -164,7 +164,7 @@ fn compact_toolbar_keeps_route_in_footer_and_device_actions_keyboard_reachable()
                 "{size:?} at {density}x: {inspector:?}"
             );
             assert!(band.height() <= BOTTOM_TUNING_HEIGHT);
-            assert!(band.height() >= 140.0, "{size:?} at {density}x: {band:?}");
+            assert!(band.contains_rect(editor.tuning_widgets["Reset"]));
             for &label in ACTIONS {
                 let bounds = full_bounds(label);
                 if ["Save", "Save As…", "New Variax file", "Guitar actions"].contains(&label) {
@@ -1496,6 +1496,8 @@ fn inspector_and_full_tuning_card_fit_owner_and_laptop_windows() {
                 let frame = |app: &mut Workbench| {
                     render(app, &ctx, size, density, vec![], egui::Modifiers::NONE)
                 };
+                app.variax_mut()
+                    .change(|preset| preset.set_enabled(TUNING, false));
                 frame(&mut app);
                 let output = frame(&mut app);
                 let editor = app.variax();
@@ -1549,6 +1551,18 @@ fn inspector_and_full_tuning_card_fit_owner_and_laptop_windows() {
                 );
                 assert!(inspector.width() >= 320.0, "{check}: {inspector:?}");
                 assert_footer(&output, size, tuning);
+                let reset = editor.tuning_widgets["Reset"];
+                assert!(
+                    (tuning.bottom() - reset.bottom()).abs() <= 2.0 / density,
+                    "{check}: gap between Reset {reset:?} and the bottom of {tuning:?}"
+                );
+                app.variax_mut()
+                    .change(|preset| preset.set_enabled(TUNING, true));
+                let enabled = frame(&mut app);
+                let toggle = app.variax().tuning_toggle.unwrap();
+                assert!(toggle.contains_rect(text_rect(&enabled, "Disable").unwrap()));
+                assert!(text_rect(&enabled, "Enable").is_none());
+                assert_eq!(app.variax().workspace_tuning, Some(tuning));
             }
         }
     }
