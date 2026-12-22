@@ -236,6 +236,12 @@ fn confirmed_words_are_read_from_their_positions() {
     }
     words[1264] = 0x80;
     words[1265] = 0xff;
+    words[4] = 2;
+    for s in 0..6u32 {
+        words[5 + 2 * s as usize] = 0x18_0000 + s;
+        words[6 + 2 * s as usize] = 0xf4_0000 - s;
+    }
+    words[371..376].copy_from_slice(&[11, 12, 13, 14, 15]);
     let n = words.len();
     words[n - 1] = words[..n - 1].iter().fold(0u32, |s, &w| s.wrapping_add(w)) & 0xff_ffff;
     let block = BassBlock::from_words(MEMBER_BASS_705, BassSlot::CURRENT, words).unwrap();
@@ -249,6 +255,17 @@ fn confirmed_words_are_read_from_their_positions() {
     assert_eq!(c.response_time(), [195; 4]);
     assert_eq!(c.octave_delays(), std::array::from_fn(|k| 600 + k as u32));
     assert_eq!((c.treble(), c.blend()), (0x80, 0xff));
+    assert_eq!(c.string_gains(), [11, 12, 13, 14, 15]);
+    let positions = c.pickup_positions().unwrap();
+    for (s, &(a, b)) in positions.iter().enumerate() {
+        assert_eq!(a, 0x18_0000 + s as i32);
+        assert_eq!(b, -0x0c_0000 - s as i32);
+    }
+    let raw = c.pickup_position_words();
+    assert_eq!(
+        (raw[0], raw[1], raw[11]),
+        (0x18_0000, -0x0c_0000, -0x0c_0005)
+    );
 
     let bass_700 = BassBlock::from_words(
         MEMBER_BASS_700,
@@ -271,4 +288,30 @@ fn no_message_carries_a_forbidden_opcode() {
         assert!(![0x45, 0x61].contains(&request[6]));
     }
     assert_eq!(FORBIDDEN_OPCODES, [0x60, 0x62, 0x63, 0x67]);
+}
+
+#[test]
+fn pickup_positions_need_the_two_value_layout() {
+    for layout in [0, 1, 4, 0x0102] {
+        let mut words = synthetic_words(MEMBER_BASS_705);
+        words[4] = layout;
+        let n = words.len();
+        words[n - 1] = words[..n - 1].iter().fold(0u32, |s, &w| s.wrapping_add(w)) & 0xff_ffff;
+        let block = BassBlock::from_words(MEMBER_BASS_705, BassSlot::CURRENT, words).unwrap();
+        let c = block.confirmed().unwrap();
+        assert_eq!(
+            c.pickup_positions().is_some(),
+            layout & 0xff == 2,
+            "layout {layout:#x}"
+        );
+        assert_eq!(c.pickup_position_words()[0], signed_24(block.words()[5]));
+    }
+}
+
+#[test]
+fn signed_24_extends_the_sign_bit() {
+    assert_eq!(signed_24(0), 0);
+    assert_eq!(signed_24(0x7f_ffff), 0x7f_ffff);
+    assert_eq!(signed_24(0x80_0000), -0x80_0000);
+    assert_eq!(signed_24(0xff_ffff), -1);
 }

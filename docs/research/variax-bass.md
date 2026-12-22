@@ -83,7 +83,8 @@ Factory index: 0/1 VINJ, 2/3 MODJ, 4/5 PREBASS, 6/7 MANTA, 8/9 CLANG,
 | Words | Meaning | Status |
 | --- | --- | --- |
 | 1 | Block enables (table below) | confirmed |
-| 5–28 | Pickup positions per string as (state A, state B) fractions of the scale; a negative B value reverses its polarity | confirmed |
+| 4 | Low byte is 1, 2 or 4 in the factory blocks and seems to give the number of values per string slot in 5–28. Only the 2-value layout is confirmed | hypothesis |
+| 5–28 | Pickup positions as (state A, state B) fractions of the scale (`0x800000` = 1.0) in the 2-value layout: words 5–16 hold six string slots (A, B), 17–28 are zero; a negative B value reverses its polarity | confirmed |
 | 30–34 | Pickup aperture 1–11 per string, shared by both states | confirmed |
 | 36 | Bass knob value in the low 16 bits; bit `0x010000` = boost/cut knob mode | confirmed |
 | 37–165 | Tone-knob tables. 48–155 are six 9-point float-pair tables that seem to follow the volume knob, not the treble knob; 157–165 boost/cut table. The knob response is mostly in code | confirmed |

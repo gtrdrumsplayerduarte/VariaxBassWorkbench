@@ -298,6 +298,21 @@ impl ConfirmedWords<'_> {
         self.0[1] & 0x08_8010 == 0x08_8010
     }
 
+    /// Words 5–28 as signed 24-bit fractions of the scale (`0x800000` = 1.0).
+    /// A negative state B value reverses its polarity.
+    pub fn pickup_position_words(self) -> [i32; 24] {
+        std::array::from_fn(|i| signed_24(self.0[5 + i]))
+    }
+
+    /// Words 5–16 as (state A, state B) for each of the six string slots;
+    /// 17–28 are zero in that layout. Only the two-value layout (low byte of word 4 = 2) is confirmed, so the
+    /// one- and four-value layouts some factory blocks use give `None`.
+    pub fn pickup_positions(self) -> Option<[(i32, i32); 6]> {
+        (self.0[4] & 0xff == 2).then(|| {
+            std::array::from_fn(|s| (signed_24(self.0[5 + 2 * s]), signed_24(self.0[6 + 2 * s])))
+        })
+    }
+
     /// Words 30–34: pickup aperture per string, shared by both states.
     pub fn aperture(self) -> [u32; 5] {
         std::array::from_fn(|i| self.0[30 + i])
@@ -311,6 +326,11 @@ impl ConfirmedWords<'_> {
     /// Word 36 bit 0x010000: boost/cut knob mode.
     pub fn boost_cut_knobs(self) -> bool {
         self.0[36] & 0x01_0000 != 0
+    }
+
+    /// Words 371–375: per-string gain in the string model.
+    pub fn string_gains(self) -> [u32; 5] {
+        std::array::from_fn(|i| self.0[371 + i])
     }
 
     /// Words 563–567: per-string model output level, strings B G D A E.
@@ -347,6 +367,11 @@ impl ConfirmedWords<'_> {
     pub fn blend(self) -> u32 {
         self.0[1265]
     }
+}
+
+/// Sign-extend a 24-bit word.
+const fn signed_24(word: u32) -> i32 {
+    ((word << 8) as i32) >> 8
 }
 
 #[cfg(test)]
