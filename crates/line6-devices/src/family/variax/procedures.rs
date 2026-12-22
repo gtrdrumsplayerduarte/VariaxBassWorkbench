@@ -76,7 +76,7 @@ pub type FullBuffer = [u32; BUFFER_WORDS as usize];
 /// observed on owner-supplied hardware to identity, current preset read and
 /// library backup. Edits, sends and stores keep the 300/600 check. Closed
 /// until the owner accepts its first hardware run.
-pub const APPROVED_VARIAX_500_READ_ONLY: bool = false;
+pub const APPROVED_VARIAX_500_READ_ONLY: bool = true;
 
 /// Line 6 family 7, member 0, firmware 3.10: the Variax 500 identity reported
 /// in the #262 Windows run.
@@ -103,9 +103,14 @@ pub fn check_read_identity_with(identity: &Identity, variax_500: bool) -> Result
     }
 }
 
+/// OUR TESTS ONLY (windows-our-tests, never submitted): admit the Variax 500
+/// fw 3.10 as a 300/600. The USB transport refuses every store opcode.
+pub const OUR_TESTS_VARIAX_500_LIVE: bool = true;
+
 pub fn check_identity(identity: &Identity) -> Result<(), String> {
     if identity.is_line6()
-        && (identity.family, identity.member, identity.version) == (7, 4, *b"0310")
+        && ((identity.family, identity.member, identity.version) == (7, 4, *b"0310")
+            || (OUR_TESTS_VARIAX_500_LIVE && is_variax_500_read_only_identity(identity)))
     {
         Ok(())
     } else {

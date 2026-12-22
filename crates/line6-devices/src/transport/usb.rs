@@ -827,6 +827,7 @@ impl<Rig> UsbInterfaceLink<Rig> {
     }
 
     fn write_usb_packets_using(&self, spec: InterfaceSpec, bytes: &[u8]) -> Result<(), String> {
+        refuse_guarded_variax_sysex(bytes)?;
         write_packets(
             spec,
             bytes,
@@ -834,6 +835,44 @@ impl<Rig> UsbInterfaceLink<Rig> {
             std::thread::sleep,
         )
     }
+}
+
+/// OUR TESTS ONLY (windows-our-tests, never submitted): never send a Variax
+/// store, bank-name write or a firmware/flash opcode, whatever the caller.
+const GUARDED_VARIAX_OPCODES: [u8; 6] = [0x60, 0x61, 0x62, 0x63, 0x67, 0x6c];
+
+fn refuse_guarded_variax_sysex(bytes: &[u8]) -> Result<(), String> {
+    const HEADER: [u8; 6] = [0xf0, 0x00, 0x01, 0x0c, 0x07, 0x00];
+    for (index, _) in bytes.iter().enumerate().filter(|(_, byte)| **byte == 0xf0) {
+        let rest = &bytes[index..];
+        if rest.len() > HEADER.len()
+            && rest[..HEADER.len()] == HEADER
+            && GUARDED_VARIAX_OPCODES.contains(&rest[HEADER.len()])
+        {
+            return Err(format!(
+                "Test build guard: Variax opcode 0x{:02X} (store or flash) is never sent.",
+                rest[HEADER.len()]
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn test_build_guard_refuses_stores_and_flash_only() {
+    let header = [0xf0, 0x00, 0x01, 0x0c, 0x07, 0x00];
+    for opcode in GUARDED_VARIAX_OPCODES {
+        let message = [&header[..], &[opcode, 0x00, 0xf7]].concat();
+        assert!(refuse_guarded_variax_sysex(&message).is_err());
+        let after = [&[0xc0, 0x05][..], &message].concat();
+        assert!(refuse_guarded_variax_sysex(&after).is_err());
+    }
+    for opcode in [0x2a, 0x3b, 0x3c, 0x43, 0x4c, 0x44, 0x45] {
+        let message = [&header[..], &[opcode, 0x00, 0xf7]].concat();
+        assert!(refuse_guarded_variax_sysex(&message).is_ok());
+    }
+    assert!(refuse_guarded_variax_sysex(&[0xc0, 0x61]).is_ok());
 }
 
 fn native_paced(spec: InterfaceSpec) -> InterfaceSpec {

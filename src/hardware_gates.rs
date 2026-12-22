@@ -172,7 +172,7 @@ impl line6_devices::gate::GatePolicy for VariaxPresetSelectPolicy {
 /// The standalone Variax USB Interface on Windows, opened through libusb with
 /// the WinUSB driver installed for it. Closed until the owner accepts the
 /// first Windows hardware run (#262). Local test builds may open it.
-pub const WINDOWS_VARIAX_USB_INTERFACE_LOCKED: bool = true;
+pub const WINDOWS_VARIAX_USB_INTERFACE_LOCKED: bool = false;
 pub const WINDOWS_VARIAX_USB_INTERFACE_LOCK_REASON: &str =
     "The Windows Variax USB Interface route is closed pending its first owner rig test.";
 
