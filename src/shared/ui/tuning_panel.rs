@@ -330,6 +330,10 @@ struct TablePaint {
 }
 
 impl TuningPanel<'_> {
+    fn enable_label(&self) -> &'static str {
+        if self.enabled { "Disable" } else { "Enable" }
+    }
+
     fn show_original_band(&self, ui: &mut egui::Ui) -> TuningOutput {
         use super::editor_layout::tuning_band_layout;
         let mut band = tuning_band_layout(ui.available_rect_before_wrap(), self.original_twelve);
@@ -362,7 +366,13 @@ impl TuningPanel<'_> {
             })
             .inner
         };
-        let enable = button(ui, band.enable, "Enable", self.interactive, self.enabled);
+        let enable = button(
+            ui,
+            band.enable,
+            self.enable_label(),
+            self.interactive,
+            self.enabled,
+        );
         if let Some(input) = button_input(&enable) {
             events.push(TuningEvent::Enable);
             record(
@@ -388,10 +398,11 @@ impl TuningPanel<'_> {
         let flat = button(
             ui,
             band.flat,
-            "♭",
+            "",
             self.interactive && self.transpose_enabled,
             false,
         );
+        paint_accidental(ui, &flat, band.scale, false);
         if let Some(input) = button_input(&flat) {
             events.push(TuningEvent::FlattenAll);
             record(ui, SharedWidget::TuningFlatten, input);
@@ -399,10 +410,11 @@ impl TuningPanel<'_> {
         let sharp = button(
             ui,
             band.sharp,
-            "♯",
+            "",
             self.interactive && self.transpose_enabled,
             false,
         );
+        paint_accidental(ui, &sharp, band.scale, true);
         if let Some(input) = button_input(&sharp) {
             events.push(TuningEvent::SharpenAll);
             record(ui, SharedWidget::TuningSharpen, input);
@@ -550,7 +562,7 @@ impl TuningPanel<'_> {
             ui.set_min_height(TARGET);
             let enable = text_button(
                 ui,
-                "Enable",
+                self.enable_label(),
                 self.interactive,
                 self.enabled,
                 if self.enabled {
@@ -1091,6 +1103,44 @@ fn place_symbol(
         .on_disabled_hover_text(tip);
     reveal_on_focus(&response);
     response
+}
+
+// Draw the accidentals with the same strokes at every band scale.
+fn paint_accidental(ui: &egui::Ui, response: &egui::Response, scale: f32, sharp: bool) {
+    let label = if sharp {
+        "Raise every string by one semitone"
+    } else {
+        "Lower every string by one semitone"
+    };
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+    });
+    response
+        .clone()
+        .on_hover_text(label)
+        .on_disabled_hover_text(label);
+    let color = if response.enabled() {
+        ui.style().interact(response).text_color()
+    } else {
+        DIM
+    };
+    let stroke = Stroke::new(1.35 * scale, color);
+    let at = |x, y| response.rect.center() + vec2(x, y) * scale;
+    let painter = ui.painter();
+    if sharp {
+        painter.line_segment([at(-2.0, -5.2), at(-2.0, 6.3)], stroke);
+        painter.line_segment([at(2.0, -6.3), at(2.0, 5.2)], stroke);
+        painter.line_segment([at(-4.7, -0.8), at(4.7, -3.0)], stroke);
+        painter.line_segment([at(-4.7, 3.0), at(4.7, 0.8)], stroke);
+    } else {
+        painter.line_segment([at(-2.0, -6.5), at(-2.0, 5.5)], stroke);
+        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            [at(-2.0, 0.0), at(4.0, -5.0), at(5.5, 0.5), at(-2.0, 5.5)],
+            false,
+            egui::Color32::TRANSPARENT,
+            stroke,
+        ));
+    }
 }
 
 fn paint_neck(ui: &egui::Ui, scale: NeckScale, strings: impl IntoIterator<Item = (f32, bool)>) {

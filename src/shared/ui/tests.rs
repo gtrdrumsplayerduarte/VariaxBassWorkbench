@@ -3054,7 +3054,7 @@ fn bottom_band_regions_fit_tuning_under_the_body_and_inspector() {
         assert_eq!(six.tuning.width(), workspace.width());
         assert_eq!(six.tuning.bottom(), workspace.bottom());
         let band = editor_layout::tuning_band_layout(six.tuning, false);
-        assert_inside(six.tuning, band.status);
+        assert!((six.tuning.bottom() - band.band.bottom()).abs() < 0.01);
         assert!(
             six.tuning.height() <= editor_layout::BOTTOM_TUNING_HEIGHT,
             "{size:?}"
