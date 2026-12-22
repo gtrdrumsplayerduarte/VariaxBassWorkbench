@@ -3398,7 +3398,8 @@ fn mixed_live_and_offline_quit_defers_discard_until_the_file_choice_succeeds() {
     let (bank, slot) = (0, 1);
     let offline_changes = app.variax().pending_changes();
     let folder = tempfile::tempdir().unwrap();
-    let occupied = folder.path().join("occupied.vwb");
+    std::fs::create_dir(folder.path().join("backup")).unwrap();
+    let occupied = folder.path().join("backup/occupied.vwb");
     let saved = folder.path().join("saved.vwb");
     std::fs::write(&occupied, b"keep").unwrap();
     app.dialogs = Box::new(FakeDialogs {
@@ -3432,6 +3433,7 @@ fn mixed_live_and_offline_quit_defers_discard_until_the_file_choice_succeeds() {
 
     defer_pod(&mut app);
     click_prompt(&ctx, &mut app, "save");
+    click_prompt(&ctx, &mut app, "replace-existing-file");
     assert!(!app.permit_close && app.close_request.is_none());
     assert_eq!(std::fs::read(&occupied).unwrap(), b"keep");
     assert_drafts_preserved(&app);

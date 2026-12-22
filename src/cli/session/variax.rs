@@ -32,7 +32,7 @@ pub(super) const HELP: &str = "Variax commands for the active tab (BANK and SLOT
   variax copy-settings | copy-settings-to-swap
   variax paste-settings --confirm | paste-settings-from-swap --confirm | swap-settings --confirm
                                         Apply only model settings to the current patch
-  variax new-model FILE [--retry] [OPEN OPTIONS]
+  variax new-model FILE [--replace | --retry] [OPEN OPTIONS]
                                         Create a standalone model at a new path
   variax open-backup BACKUP NEW_LIBRARY --keep | --replace --confirm | --cancel
                                         Import a verified library, optionally opening it here
@@ -44,7 +44,7 @@ pub(super) const HELP: &str = "Variax commands for the active tab (BANK and SLOT
   variax live-edit [--unit ID] --yes --confirm
   variax live-edit --cancel
   variax send-edit-buffer [--unit ID] --yes --confirm | --cancel
-  variax extract BANK SLOT FILE         Save a model to a new file
+  variax extract BANK SLOT FILE [--replace]         Save a model to a new file
   variax save-selected DIRECTORY BANK:SLOT... | --cancel
   variax replace BANK SLOT FILE --confirm
   variax copy BUFFER
@@ -111,12 +111,16 @@ pub(super) fn downloaded(
 }
 
 pub(super) fn create(kind: &str, path: &Path, options: &[String]) -> Result<(), String> {
+    let (options, replace) = match options.split_last() {
+        Some((flag, rest)) if flag == "--replace" => (rest, true),
+        _ => (options, false),
+    };
     let author = match options {
         [] => "",
         [flag, author] if flag == "--author" => author,
-        _ => return Err("Use new variax KIND FILE [--author NAME].".into()),
+        _ => return Err("Use new variax KIND FILE [--author NAME] [--replace].".into()),
     };
-    create_new(kind, path, author)
+    create_new(kind, path, author, replace)
 }
 
 const INPUT: WidgetInput = WidgetInput::Other;
@@ -149,9 +153,9 @@ impl Document for VariaxDocument {
         self.document.pending_changes()
     }
 
-    fn save(&mut self, destination: Option<&Path>) -> Result<(), String> {
+    fn save(&mut self, destination: Option<&Path>, replace: bool) -> Result<(), String> {
         if let Some(path) = destination {
-            self.document.save_as(path)
+            self.document.save_as_with_replace(path, replace)
         } else {
             let source = self.document.source.clone();
             self.document.save_open_file(&source)
@@ -162,8 +166,9 @@ impl Document for VariaxDocument {
         &mut self,
         destination: Option<&Path>,
         _operation: &Operation,
+        replace: bool,
     ) -> Result<(), String> {
-        self.save(destination)
+        self.save(destination, replace)
             .map_err(|error| variax_workbench::document::ask_save_write_error(&error))
     }
 
@@ -336,11 +341,18 @@ impl Document for VariaxDocument {
                 EditorAction::OfflineEdit,
                 edit(document, options, operation),
             ),
-            [command, bank, slot, output] if command == "extract" => {
+            [command, bank, slot, output, flags @ ..]
+                if command == "extract"
+                    && (flags.is_empty() || matches!(flags, [flag] if flag == "--replace")) =>
+            {
                 let path = output_path(output)?;
                 let result = (|| {
                     document.select(index(bank)?, index(slot)?)?;
-                    save_new(path, document.selected_slot_model()?.as_bytes())?;
+                    variax_workbench::document::save_editor_copy(
+                        path,
+                        document.selected_slot_model()?.as_bytes(),
+                        !flags.is_empty(),
+                    )?;
                     Ok(format!("Extracted model to {path:?}.\n"))
                 })();
                 (
@@ -1085,7 +1097,7 @@ mod library_browser_tests {
                 .unwrap()
                 .contains("cancelled")
         );
-        session.save(Some(&output)).unwrap();
+        session.save(Some(&output), false).unwrap();
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         let reopened = EditorDocument::open(&output).unwrap();
         assert!(!reopened.bundle().unwrap().fixed);

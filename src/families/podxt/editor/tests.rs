@@ -690,7 +690,11 @@ fn pod_model_enable_gui_clicks_direct_tone_and_bundle_and_disables_noncanonical_
 
     app.force_test_quit::<PodxtEditor>();
     click_prompt(&context, &mut app, "save");
-    assert!(app.test_pending().is_none(), "failed save must abort quit");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
+    assert!(
+        app.test_pending().is_none(),
+        "cancelled replacement must abort quit"
+    );
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep existing bytes");
 
@@ -1704,6 +1708,7 @@ fn l6pa_cab_stage_replacement_and_save_quit_failures_use_real_gui_paths() {
     assert!(app.podxt().pod_dirty());
     assert!(!failed.exists());
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -1796,6 +1801,7 @@ fn cab_mic_gui_apply_collision_save_reopen_revert_and_quit_cancel() {
         ..Default::default()
     });
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_library.is_dirty(0));
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -2465,7 +2471,7 @@ fn offline_pod_tone_window_does_not_open_a_device_or_edit_the_guitar() {
             .any(|bytes| bytes == [0x11, 0x22, 0x33, 0x44])
     );
     click_pod(&context, &mut app, "save-pod");
-    assert!(!app.podxt().pod_message.starts_with("Saved a new copy"));
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&saved).unwrap(), written);
     click_pod(&context, &mut app, "load-pod");
     assert!(app.podxt().pod_message.contains("Variax"));
@@ -2516,6 +2522,7 @@ fn pod_amp_model_apply_preserves_save_revert_and_quit_guards() {
         ..Default::default()
     });
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_library.is_dirty(0));
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep original");
     assert_eq!(app.podxt().pod_amp_model_pending, pending);
@@ -3373,6 +3380,7 @@ fn offline_pod_bundle_window_navigates_edits_saves_and_guards_quit() {
     assert!(!app.podxt().pod_library.is_dirty(1));
 
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&blocked_path).unwrap(), b"preserve existing");
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     click_pod(&context, &mut app, "save-pod");
@@ -3625,6 +3633,7 @@ fn fixed_bank_reorder_controls_keep_selection_save_and_quit_state_offline() {
     app.request_close(&context);
     app.dialogs.queue_pod_save(Some(collision.clone()));
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.test_pending().is_none());
     assert!(app.podxt().pod_bundle.as_ref().unwrap().is_dirty());
     assert_eq!(
@@ -4189,6 +4198,7 @@ fn podxt_eq_graph_slider_edits_two_words_and_preserves_failed_save_state() {
         "cancel keeps the applied EQ edit"
     );
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep this file");
     assert!(
         app.podxt().pod_library.is_dirty(0),
@@ -4224,7 +4234,8 @@ fn applied_pod_rename_blocks_quit_until_each_tone_is_saved_or_discarded() {
     let tone_b = directory.path().join("b.tone");
     std::fs::write(&tone_a, sample_pod_tone()).unwrap();
     std::fs::write(&tone_b, sample_pod_tone()).unwrap();
-    let blocked = directory.path().join("blocked.tone");
+    std::fs::create_dir(directory.path().join("backup")).unwrap();
+    let blocked = directory.path().join("backup").join("blocked.tone");
     std::fs::write(&blocked, b"keep").unwrap();
     let alpha = directory.path().join("alpha.tone");
     let beta = directory.path().join("beta.tone");
@@ -4293,9 +4304,10 @@ fn applied_pod_rename_blocks_quit_until_each_tone_is_saved_or_discarded() {
     assert_eq!(pod_tone_name(&app, 0), "Alpha");
     app.request_close(&context);
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "replace-existing-file");
     assert!(app.test_pending().is_none());
     assert!(!app.permit_close);
-    assert!(!app.podxt().pod_message.starts_with("Saved a new copy"));
+    assert!(app.podxt().pod_message.contains("Cannot replace"));
     assert_eq!(std::fs::read(&blocked).unwrap(), b"keep");
     assert!(app.podxt().pod_library.is_dirty(0));
     assert!(app.podxt().pod_library.is_dirty(1));
@@ -4555,6 +4567,7 @@ fn amp_stomp_mod_delay_and_reverb_sliders_edit_selected_tone_and_quit_guard_keep
 
     app.request_close(&context);
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.test_pending().is_none());
     assert!(!app.permit_close);
     assert!(app.podxt().pod_library.is_dirty(0));
@@ -4821,6 +4834,7 @@ fn stomp_harmony_gui_stages_until_apply_and_keeps_the_other_selector_independent
     app.request_close(&context);
     assert!(matches!(app.test_pending(), Some(Pending::QuitPod)));
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(
         std::fs::read(&blocked).unwrap(),
         b"keep existing destination"
@@ -5068,6 +5082,7 @@ fn mod_speed_bundle_gui_saves_without_overwrite_and_reopens() {
     );
 
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -5506,6 +5521,7 @@ fn reverb_model_gui_failed_apply_navigation_load_save_reopen_and_quit_guard() {
     click_pod_button_tall(&context, &mut app, "pod-reverb-model-apply");
     assert!(app.podxt().pod_dirty());
     click_pod_button_tall(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -5904,6 +5920,7 @@ fn mod_model_apply_save_reopen_navigation_load_revert_and_quit_guard() {
     click_pod_button_tall(&context, &mut app, "pod-mod-model-apply");
     assert!(app.podxt().pod_dirty());
     click_pod_button_tall(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -6138,6 +6155,7 @@ fn delay_model_apply_save_collision_reopen_revert_and_quit_guard() {
     click_pod_button_tall(&context, &mut app, "pod-delay-model-apply");
     assert!(app.podxt().pod_dirty());
     click_pod_button_tall(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.podxt().pod_dirty());
     assert_eq!(
         std::fs::read(&collision).unwrap(),
@@ -6268,6 +6286,7 @@ fn delay_note_gui_stages_per_tone_applies_offline_and_keeps_unsaved_guards() {
         pod_preset::DelayNoteValue::Known(pod_preset::DelayNoteChoice::Quarter)
     );
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(
         std::fs::read(&blocked).unwrap(),
         b"preserve existing NOTE destination"
@@ -6342,6 +6361,7 @@ fn delay_note_gui_stages_per_tone_applies_offline_and_keeps_unsaved_guards() {
     );
     assert!(app.podxt().pod_library.is_dirty(0));
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(
         std::fs::read(&blocked_time).unwrap(),
         b"preserve existing TIME destination"
@@ -6605,6 +6625,7 @@ fn stomp_wave_choices_edit_dirty_save_quit_and_reopen_in_gui() {
     app.request_close(&context);
     assert!(matches!(app.test_pending(), Some(Pending::QuitPod)));
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(
         std::fs::read(&blocked).unwrap(),
         b"preserve existing destination"
@@ -6807,6 +6828,7 @@ fn whammy_knob_gui_edit_preserves_other_control_and_guards_save_and_quit() {
         .to_bits();
     assert_ne!(edited_heel, 0x3e80_0000);
     click_pod(&context, &mut app, "save-pod");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(
         std::fs::read(&blocked).unwrap(),
         b"keep existing destination"

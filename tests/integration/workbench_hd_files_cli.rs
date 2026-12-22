@@ -20,7 +20,7 @@ fn check(output: Output) -> String {
 }
 
 #[test]
-fn workbench_hd_file_commands_open_validate_copy_cancel_and_refuse_overwrites() {
+fn workbench_hd_file_commands_open_validate_cancel_and_require_replace() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path();
     let head = [1; 13];
@@ -83,6 +83,9 @@ fn workbench_hd_file_commands_open_validate_copy_cancel_and_refuse_overwrites() 
         fs::write(&destination, b"existing").unwrap();
         assert!(!run(data, &save_args).status.success());
         assert_eq!(fs::read(&destination).unwrap(), b"existing");
+        let replace_args = [save_args.as_slice(), &[OsStr::new("--replace")]].concat();
+        check(run(data, &replace_args));
+        assert_eq!(fs::read(&destination).unwrap(), bytes);
         assert!(
             !run(
                 data,

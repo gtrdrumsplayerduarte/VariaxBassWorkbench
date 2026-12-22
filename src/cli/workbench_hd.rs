@@ -519,7 +519,7 @@ pub(super) fn print_help() -> Result<(), CommandError> {
          The default output is tab-separated: group, zero-based index, type tag, raw value bits.\n\
          Use decimal or 0x-prefixed hexadecimal for uint, and a finite decimal for float.\n\
          Example: workbench-hd edit preset.whd --set BODY 5 float 0.25 --undo --redo\n\
-         Append --save-as OUTPUT to publish the current drafts to a new file.\n\
+         Append --save-as OUTPUT [--replace] to publish the current drafts. --replace is required to replace a file.\n\
          The source file is read-only. This command uses no device."
     )
 }
@@ -560,8 +560,14 @@ fn edit_drafts(
         let child = operation.child(Endpoint::WorkbenchHd);
         let (action, rest) = match first.to_str() {
             Some("--save-as") => {
-                let [destination] = tail else {
-                    return Err(CommandError::usage("Use --save-as OUTPUT after the edits."));
+                let (destination, replace) = match tail {
+                    [destination] => (destination, false),
+                    [destination, flag] if flag == "--replace" => (destination, true),
+                    _ => {
+                        return Err(CommandError::usage(
+                            "Use --save-as OUTPUT [--replace] after the edits.",
+                        ));
+                    }
                 };
                 if destination.as_encoded_bytes().starts_with(b"--") {
                     return Err(CommandError::usage(
@@ -569,7 +575,13 @@ fn edit_drafts(
                     ));
                 }
                 let mut document = Document::parse(path.to_path_buf(), bytes, None)?;
-                return save_drafts(drafts, &mut document, PathBuf::from(destination), &child);
+                return save_drafts(
+                    drafts,
+                    &mut document,
+                    PathBuf::from(destination),
+                    replace,
+                    &child,
+                );
             }
             Some("--list") if tail.is_empty() => return print_librarian(drafts),
             Some("--slot" | "--select-all" | "--copy" | "--paste") => {
@@ -677,6 +689,7 @@ fn save_drafts(
     drafts: &mut Drafts,
     document: &mut Document,
     destination: PathBuf,
+    replace: bool,
     operation: &Operation,
 ) -> Result<(), CommandError> {
     let action = UiAction::ShellCommand {
@@ -684,7 +697,7 @@ fn save_drafts(
         input: ShellInput::Cli,
     };
     operation.ui(Control::ShellCommand, action, Disposition::Accepted);
-    let result = drafts.save_as(document, destination);
+    let result = drafts.save_as_with_replace(document, destination, replace);
     let outcome = if result.is_ok() {
         Disposition::Applied
     } else {

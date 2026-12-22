@@ -121,6 +121,33 @@ pub fn save_new_from(path: &Path, mut source: impl Read) -> Result<(), String> {
     Ok(())
 }
 
+/// Save an editor-selected destination. Replacement needs explicit consent and
+/// uses the same protected-location checks as Save on an open document.
+pub fn save_editor_copy(path: &Path, bytes: &[u8], replace: bool) -> Result<(), String> {
+    use crate::session_log::{Endpoint, Operation, SaveReplacement};
+
+    if !replace {
+        return save_new(path, bytes);
+    }
+
+    let metadata = match path.symlink_metadata() {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return save_new(path, bytes),
+        Err(error) => return Err(error.to_string()),
+    };
+    let canonical = crate::shared::file::editor_save_target(path).map_err(|_| {
+        Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Refused);
+        "Cannot replace this file. Choose a writable editor file outside backups, logs, captures, vendor archives and firmware.".to_owned()
+    })?;
+    let temporary = stage_save(parent_folder(&canonical), canonical.file_name(), |file| {
+        file.write_all(bytes)?;
+        file.set_permissions(metadata.permissions())
+    })?;
+    publish_replacement(temporary, &canonical)?;
+    Operation::begin(Endpoint::Workbench).save_replacement(SaveReplacement::Replaced);
+    Ok(())
+}
+
 pub(crate) fn replace_owned(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let temporary = stage_save(parent_folder(path), path.file_name(), |file| {
         file.write_all(bytes)

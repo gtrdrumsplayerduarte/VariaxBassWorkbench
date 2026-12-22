@@ -928,10 +928,16 @@ impl Browser {
             PickRequest::SaveWorkbenchFile {
                 name,
                 extension: ext.into(),
-            },
+            }
+            .editor_save(false),
             move |editor, path, services, log| {
                 if let Some(browser) = editor.locker.files.browser_mut(id) {
-                    let result = library.save_copy(&path);
+                    let result = variax_workbench::document::save_editor_copy(
+                        &path,
+                        library.as_bytes(),
+                        services.replace_selected_file,
+                    )
+                    .map_err(pod_preset::ToneError::format);
                     if browser.report(result, log.clone()).is_some() {
                         if browser.library.as_bytes() == library.as_bytes() {
                             browser.source = Some(path);

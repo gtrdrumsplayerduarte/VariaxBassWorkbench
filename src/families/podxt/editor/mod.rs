@@ -3933,18 +3933,27 @@ impl PodxtEditor {
         let is_bundle = self.pod_bundle.is_some();
         services.request_picker_with_discard::<Self>(
             ctx,
-            crate::editor::PickRequest::SaveTone { name },
+            crate::editor::PickRequest::SaveTone { name }.editor_save(false),
             move |editor, path, services| {
                 let outcome = if let Some(path) = path {
-                    match pod_preset::save_podxt_draft_copy(
-                        &mut editor.pod_library, editor.pod_bundle.as_mut(), index, &path,
+                    match pod_preset::save_podxt_draft_copy_with_replace(
+                        &mut editor.pod_library,
+                        editor.pod_bundle.as_mut(),
+                        index,
+                        &path,
+                        services.replace_selected_file,
                     ) {
                         Ok(()) => {
-                            if adopt { editor.stage.path = Some(path.clone()); }
-                            let kind = if is_bundle { "bank/collection copy" } else { "copy" };
-                            editor.pod_message = format!(
-                                "Saved a new {kind} at {}. Existing files were not replaced. Nothing was sent.", path.display()
-                            );
+                            if adopt {
+                                editor.stage.path = Some(path.clone());
+                            }
+                            let kind = if is_bundle {
+                                "bank/collection copy"
+                            } else {
+                                "copy"
+                            };
+                            editor.pod_message =
+                                format!("Saved {kind} at {}. Nothing was sent.", path.display());
                             Disposition::Applied
                         }
                         Err(error) => {
@@ -3956,10 +3965,16 @@ impl PodxtEditor {
                     editor.pod_message = "Save cancelled. No file was written.".into();
                     Disposition::Cancelled
                 };
-                if let Some(log) = &log { log.record(outcome); }
+                if let Some(log) = &log {
+                    log.record(outcome);
+                }
                 complete(editor, services, outcome);
             },
-            move || { if let Some(log) = discarded { log.record(Disposition::Cancelled); } },
+            move || {
+                if let Some(log) = discarded {
+                    log.record(Disposition::Cancelled);
+                }
+            },
         );
     }
 }

@@ -710,11 +710,22 @@ impl Session {
         path: &Path,
         file: usize,
     ) -> Result<(), Rejection> {
+        self.save_hd_editor_copy_with_replace(library, path, file, false)
+    }
+
+    pub fn save_hd_editor_copy_with_replace(
+        self,
+        library: &HdEditorLibrary,
+        path: &Path,
+        file: usize,
+        replace: bool,
+    ) -> Result<(), Rejection> {
         let _ = self;
         let selected = library
             .file(file)
             .ok_or_else(|| Rejection::format("file index is outside the HD editor library"))?;
-        selected.save_copy(path).map_err(map_hd_library_error)
+        crate::document::save_editor_copy(path, selected.as_bytes(), replace)
+            .map_err(Rejection::format)
     }
 
     pub const fn host(self) -> Option<&'static PhysicalHost> {

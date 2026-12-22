@@ -109,9 +109,10 @@ impl Document for HdTab {
         self.document.pending_changes()
     }
 
-    fn save(&mut self, destination: Option<&Path>) -> Result<(), String> {
+    fn save(&mut self, destination: Option<&Path>, replace: bool) -> Result<(), String> {
         let path = copy_path(destination)?;
-        self.document.save_copy(self.entry(), path)
+        self.document
+            .save_copy_with_replace(self.entry(), path, replace)
     }
 
     fn saved_path<'a>(&'a self, destination: Option<&'a Path>) -> &'a Path {
@@ -122,6 +123,7 @@ impl Document for HdTab {
         &mut self,
         destination: Option<&Path>,
         operation: &Operation,
+        replace: bool,
     ) -> Result<(), String> {
         let trace = |phase, disposition| {
             record(
@@ -149,7 +151,7 @@ impl Document for HdTab {
                 .hd_library
                 .first_dirty()
                 .unwrap_or_else(|| self.entry());
-            self.document.save_copy(index, path)
+            self.document.save_copy_with_replace(index, path, replace)
         })();
         trace(Hd500xFilePhase::Completed, outcome(&result));
         result

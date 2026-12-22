@@ -17,7 +17,8 @@ fn every_document_save_failure_leaves_only_the_original() {
         let replaced = fail_at(stage, || {
             crate::shared::file::replace_editor_file(&original, b"old", b"new")
         });
-        for result in [new, named.map(|_| ()), opened, replaced] {
+        let editor_copy = fail_at(stage, || save_editor_copy(&original, b"new", true));
+        for result in [new, named.map(|_| ()), opened, replaced, editor_copy] {
             assert!(result.unwrap_err().contains(&format!("{stage:?}")));
         }
         assert_eq!(fs::read(&original).unwrap(), b"old", "{stage:?}");
@@ -134,4 +135,26 @@ fn report_start_sweeps_only_owned_staging_files() {
     assert!(report.path.is_file());
     assert!(!stale.exists());
     assert_eq!(fs::read(legacy).unwrap(), b"legacy");
+}
+
+#[test]
+fn confirmed_replacement_refuses_protected_paths() {
+    let directory = tempfile::tempdir().unwrap();
+    for name in [
+        "backup", "logs", "log", "captures", "vendor", "firmware", "custom",
+    ] {
+        let protected = directory.path().join(name);
+        fs::create_dir(&protected).unwrap();
+        if name == "custom" {
+            fs::write(protected.join("MANIFEST.sha256"), b"backup").unwrap();
+        }
+        let path = protected.join("existing.vwm");
+        fs::write(&path, b"keep").unwrap();
+        assert!(
+            save_editor_copy(&path, b"new", true)
+                .unwrap_err()
+                .contains("Cannot replace")
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"keep");
+    }
 }

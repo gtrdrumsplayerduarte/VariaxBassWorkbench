@@ -111,6 +111,7 @@ pub(crate) fn editor_save_target(path: &Path) -> Result<PathBuf, String> {
                         Some(
                             "backup"
                                 | "backups"
+                                | "log"
                                 | "logs"
                                 | "capture"
                                 | "captures"

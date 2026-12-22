@@ -855,6 +855,7 @@ fn editor_new_collection_opens_empty_locker_and_saves_after_cancel() {
     for _ in 0..3 {
         headless.render(&ctx, &mut app, vec![]);
     }
+    crate::editor::tests::click_prompt(&ctx, &mut app, "cancel-file-replacement");
     assert_eq!(fs::read(existing).unwrap(), b"keep");
     assert!(
         app.podxt()

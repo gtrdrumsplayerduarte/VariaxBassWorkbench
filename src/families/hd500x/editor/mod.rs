@@ -2328,7 +2328,8 @@ impl HdEditor {
             ctx,
             crate::editor::PickRequest::SaveTone {
                 name: suggested.into(),
-            },
+            }
+            .editor_save(false),
             move |editor, path, services| {
                 let record = |phase, disposition| {
                     record_hd_file(&completed, input, command, phase, disposition)
@@ -2342,10 +2343,14 @@ impl HdEditor {
                     return;
                 };
                 record(Hd500xFilePhase::Picker, Disposition::Accepted);
-                let saved = match editor.document.save_copy(index, &path) {
+                let saved = match editor.document.save_copy_with_replace(
+                    index,
+                    &path,
+                    services.replace_selected_file,
+                ) {
                     Ok(()) => {
                         editor.hd_message = format!(
-                            "Saved a new offline copy to {}. No device operation occurred.",
+                            "Saved an offline copy to {}. No device operation occurred.",
                             path.display()
                         );
                         true

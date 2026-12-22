@@ -7,7 +7,7 @@ use variax_workbench::{
     bundle::BundleFile,
     cli_actions::WorkbenchCommand as W,
     cli_output::CommandError,
-    document::{EditorDocument, save_new},
+    document::{EditorDocument, save_editor_copy},
     edit::TUNING,
     preset::{PresetFile, PresetText},
 };
@@ -34,7 +34,7 @@ pub(super) fn print_help() -> Result<(), CommandError> {
          STRING is 0 (low E) through 5 (high E). Mix uses fractions from 0 to 1.\n\
          Use 'variax tunings' for built-in names and 'variax models' for supported model IDs.\n\
          Use --slot before the edits to select the model in a bank or collection.\n\
-         --output creates a new file. --save --confirm replaces the opened file if eligible.\n\
+         --output creates a new file unless --replace is supplied. --save --confirm replaces the opened file if eligible.\n\
          --cancel exits before opening or writing any files."
     )?;
     Ok(())
@@ -54,16 +54,19 @@ pub(super) fn run(command: W, args: &[OsString]) -> Result<(), CommandError> {
             Path::new(input),
             Some(position(bank, slot).map_err(CommandError::usage)?),
         )?),
-        (W::VariaxExtract, [input, bank, slot, output]) => {
+        (W::VariaxExtract, [input, bank, slot, output, flags @ ..])
+            if flags.is_empty() || matches!(flags, [flag] if flag == "--replace") =>
+        {
             let (bank, slot) = position(bank, slot).map_err(CommandError::usage)?;
             if output == "--cancel" {
                 return cancelled();
             }
             let mut document = EditorDocument::open(Path::new(input))?;
             document.select(bank, slot)?;
-            Ok(save_new(
+            Ok(save_editor_copy(
                 Path::new(output),
                 document.selected_slot_model()?.as_bytes(),
+                !flags.is_empty(),
             )?)
         }
         (W::VariaxReplace, [_, bank, slot, _, cancel]) if cancel == "--cancel" => {
@@ -84,9 +87,17 @@ pub(super) fn run(command: W, args: &[OsString]) -> Result<(), CommandError> {
             "Replacing a slot requires --confirm.",
         )),
         (W::VariaxEdit, [input, options @ ..]) => edit(Path::new(input), options),
-        (W::VariaxNew, [kind, output]) => create(kind, output, ""),
-        (W::VariaxNew, [kind, output, flag, author]) if flag == "--author" => {
-            create(kind, output, unicode(author, "author")?)
+        (W::VariaxNew, [kind, output, options @ ..]) => {
+            let (options, replace) = match options.split_last() {
+                Some((flag, rest)) if flag == "--replace" => (rest, true),
+                _ => (options, false),
+            };
+            let author = match options {
+                [] => "",
+                [flag, author] if flag == "--author" => unicode(author, "author")?,
+                _ => return Err(usage()),
+            };
+            create(kind, output, author, replace)
         }
         (
             W::VariaxModels
@@ -128,13 +139,18 @@ pub(super) fn describe(document: &EditorDocument, show_slot: bool) -> String {
     output
 }
 
-fn create(kind: &OsString, output: &OsString, author: &str) -> Result<(), CommandError> {
+fn create(
+    kind: &OsString,
+    output: &OsString,
+    author: &str,
+    replace: bool,
+) -> Result<(), CommandError> {
     let kind = unicode(kind, "document kind")?;
     validate_new(kind, author).map_err(CommandError::usage)?;
     if output == "--cancel" {
         return cancelled();
     }
-    Ok(create_new(kind, Path::new(output), author)?)
+    Ok(create_new(kind, Path::new(output), author, replace)?)
 }
 
 fn validate_new(kind: &str, author: &str) -> Result<(), String> {
@@ -147,18 +163,18 @@ fn validate_new(kind: &str, author: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn create_new(kind: &str, output: &Path, author: &str) -> Result<(), String> {
+pub(super) fn create_new(
+    kind: &str,
+    output: &Path,
+    author: &str,
+    replace: bool,
+) -> Result<(), String> {
     validate_new(kind, author)?;
+    let save = |bytes| save_editor_copy(output, bytes, replace);
     match kind {
-        "model" => save_new(
-            output,
-            PresetFile::default_legacy_model_with_author(author)?.as_bytes(),
-        ),
-        "bank" => save_new(
-            output,
-            BundleFile::new_default_bundle_with_author(author)?.as_bytes(),
-        ),
-        "collection" => save_new(output, BundleFile::new_collection()?.as_bytes()),
+        "model" => save(PresetFile::default_legacy_model_with_author(author)?.as_bytes()),
+        "bank" => save(BundleFile::new_default_bundle_with_author(author)?.as_bytes()),
+        "collection" => save(BundleFile::new_collection()?.as_bytes()),
         _ => unreachable!("validated kind"),
     }
 }
@@ -209,6 +225,7 @@ fn edit(input: &Path, options: &[OsString]) -> Result<(), CommandError> {
     let mut auto_controls = true;
     let mut definitions = None;
     let mut confirm = false;
+    let mut replace = false;
     let mut destination = None;
     while let Some(option) = options.next() {
         let target = match unicode(option, "edit option")? {
@@ -225,6 +242,10 @@ fn edit(input: &Path, options: &[OsString]) -> Result<(), CommandError> {
 
             "--save" => Destination::Save,
             "--cancel" => Destination::Cancel,
+            "--replace" if !replace => {
+                replace = true;
+                continue;
+            }
             "--confirm" if !confirm => {
                 confirm = true;
                 continue;
@@ -247,6 +268,9 @@ fn edit(input: &Path, options: &[OsString]) -> Result<(), CommandError> {
         }
     }
     let destination = destination.ok_or("Choose --output, --save or --cancel.")?;
+    if replace && !matches!(destination, Destination::Copy(_)) {
+        return Err("--replace requires --output FILE.".into());
+    }
     match destination {
         Destination::Save if !confirm => {
             return Err(CommandError::refused("In-place Save requires --confirm."));
@@ -270,7 +294,7 @@ fn edit(input: &Path, options: &[OsString]) -> Result<(), CommandError> {
         edit.apply(&mut document, auto_controls, definitions)?;
     }
     Ok(match destination {
-        Destination::Copy(output) => document.save_copy(output),
+        Destination::Copy(output) => document.save_copy_with_replace(output, replace),
         Destination::Save => document.save_open_file(input),
         Destination::Cancel => unreachable!("cancellation handled before opening the document"),
     }?)

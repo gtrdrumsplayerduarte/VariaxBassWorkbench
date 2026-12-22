@@ -225,9 +225,20 @@ pub fn save_podxt_draft_copy(
     index: usize,
     path: &Path,
 ) -> Result<(), ToneError> {
+    save_podxt_draft_copy_with_replace(library, bundle, index, path, false)
+}
+
+pub fn save_podxt_draft_copy_with_replace(
+    library: &mut Library,
+    bundle: Option<&mut PodBundleLibrary>,
+    index: usize,
+    path: &Path,
+    replace: bool,
+) -> Result<(), ToneError> {
+    let save = |bytes| document::save_editor_copy(path, bytes, replace).map_err(ToneError::format);
     if let Some(bundle) = bundle {
         let mut candidate = bundle_with_editor_tones(library, bundle)?;
-        candidate.save_copy(path)?;
+        save(candidate.as_bytes())?;
         candidate.note_saved();
         *bundle = candidate;
         note_bundle_tones_saved(library);
@@ -235,7 +246,7 @@ pub fn save_podxt_draft_copy(
         let tone = library
             .tone(index)
             .ok_or_else(|| ToneError::format("Select a PODxt tone"))?;
-        tone.save_copy(path)?;
+        save(tone.as_bytes())?;
         library.note_saved(index)?;
     }
     Ok(())

@@ -21,6 +21,7 @@ src/app/shell/editor_chrome.rs Workbench::editor_preferences_button button_input
 src/app/shell/editor_chrome.rs Workbench::editor_window_menu button button_input*2 menu_button
 src/app/shell/editor_chrome.rs librarian_window_controls button button_input key_pressed
 src/app/shell/events.rs Workbench::shell_quit_input close_requested key_pressed
+src/app/shell/mod.rs confirm_editor_destination button*2 button_input*2 should_close
 src/app/shell/events.rs Workbench::shell_shortcuts key_pressed*6
 src/app/shell/mod.rs Workbench::editor_commands clicked*2
 src/app/shell/mod.rs Workbench::home_page clicked
@@ -198,7 +199,6 @@ src/families/variax/editor/mod.rs VariaxEditor::save_name_controls button
 src/families/variax/editor/mod.rs VariaxEditor::unsaved_controls button*3
 src/families/variax/editor/new_files.rs VariaxEditor::empty_collection Button::new
 src/families/variax/editor/new_files.rs VariaxEditor::new_file_menu button*2 menu_button
-src/families/variax/editor/new_files.rs VariaxEditor::new_model_collision_prompt button*2
 src/families/variax/editor/new_files.rs VariaxEditor::rename_bank_button Button::new clicked
 src/families/variax/editor/new_files.rs VariaxEditor::rename_bank_dialog button*2 button_input*2 changed field:changed*2 key_pressed text_edit_singleline
 src/families/variax/editor/pickup_positions.rs VariaxEditor::pickup_position_dialog ComboBox::from_id_salt button*2 button_input*3 selectable_value

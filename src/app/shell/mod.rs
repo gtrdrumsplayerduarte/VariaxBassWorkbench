@@ -347,7 +347,23 @@ impl Workbench {
                 invocation.record(Disposition::Cancelled);
             }
         }
-        let Some((action, path)) = self.picker.poll(ctx) else {
+        let Some((action, path)) = self.picker.poll_with(ctx, |action, path| {
+            let PickerAction::Tab {
+                editor_save: Some(save),
+                ..
+            } = action
+            else {
+                return std::task::Poll::Ready(());
+            };
+            confirm_editor_destination(
+                ctx,
+                path,
+                save,
+                self.session_log_panel.log(),
+                #[cfg(test)]
+                &mut self.pending_buttons,
+            )
+        }) else {
             return;
         };
         let invocation = self.shell_picker.take();
@@ -430,8 +446,14 @@ impl Workbench {
                     self.continue_recording_close(ctx);
                 }
             }
-            PickerAction::Tab { id, complete, .. } => {
+            PickerAction::Tab {
+                id,
+                complete,
+                editor_save,
+                ..
+            } => {
                 let result = self.with_tab(id, |entry, services| {
+                    services.replace_selected_file = editor_save.is_some_and(|save| save.replace);
                     complete(entry.editor.as_mut(), path, services);
                 });
                 if self.closing_tab == Some(id) {
@@ -511,6 +533,7 @@ impl Workbench {
             log: self.session_log_panel.log(),
             dialogs: self.dialogs.as_mut(),
             picker: &mut self.picker,
+            replace_selected_file: false,
             tab: id,
             close: CloseResult::Pending,
             close_discards,
@@ -537,7 +560,7 @@ impl Workbench {
     }
 
     pub(super) fn has_prompt(&self) -> bool {
-        self.close_request.is_some() || self.has_other_prompt()
+        self.close_request.is_some() || self.has_other_prompt() || self.picker.is_confirming()
     }
 
     fn has_other_prompt(&self) -> bool {
@@ -560,11 +583,11 @@ impl Workbench {
     }
 
     pub(super) fn pending_dialog(&mut self, ctx: &egui::Context) {
-        #[cfg(test)]
-        self.pending_buttons.clear();
         if self.picker.is_open() {
             return;
         }
+        #[cfg(test)]
+        self.pending_buttons.clear();
         if let Some(CloseRequest::ConfirmRead { id }) = self.close_request {
             self.close_read_dialog(ctx, id);
         } else if matches!(self.close_request, Some(CloseRequest::StoppingRead { .. })) {
@@ -2468,4 +2491,79 @@ pub(in crate::editor) fn shell_image(
 #[cfg(test)]
 pub(super) fn force_missing_shell_art(ctx: &egui::Context, missing: bool) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("shell-art-force-missing"), missing));
+}
+
+fn confirm_editor_destination(
+    ctx: &egui::Context,
+    selection: &mut Option<std::path::PathBuf>,
+    save: &mut super::EditorSaveSelection,
+    log: Option<&variax_workbench::session_log::SessionLog>,
+    #[cfg(test)] buttons: &mut std::collections::HashMap<&'static str, egui::Rect>,
+) -> std::task::Poll<()> {
+    use std::task::Poll;
+    use variax_workbench::{
+        session_log::{Endpoint, Operation, SaveReplacement},
+        ui::interaction::button_input,
+    };
+
+    let record_cancelled = || {
+        if let Some(log) = log {
+            Operation::with_log(log, Endpoint::Workbench)
+                .save_replacement(SaveReplacement::Cancelled);
+        }
+    };
+    let Some(path) = selection else {
+        record_cancelled();
+        return Poll::Ready(());
+    };
+    if !save.prompt_open {
+        // A native picker can only confirm the path it returns. If the
+        // editor adds a suffix, ask about the actual destination here.
+        let destination = match save.extension.as_deref() {
+            Some(extension) if save.match_extension => {
+                variax_workbench::document::with_file_extension(path.clone(), extension)
+            }
+            Some(extension) if path.extension().is_none() => path.with_extension(extension),
+            _ => path.clone(),
+        };
+        let native_confirmation =
+            cfg!(all(not(test), any(target_os = "macos", windows))) && destination == *path;
+        *path = destination;
+        if path.symlink_metadata().is_err() {
+            return Poll::Ready(());
+        }
+        if native_confirmation {
+            save.replace = true;
+            return Poll::Ready(());
+        }
+        save.prompt_open = true;
+    }
+
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let modal = egui::Modal::new(egui::Id::new("editor-save-replacement")).show(ctx, |ui| {
+        ui.heading(format!("{name} already exists. Replace it?"));
+        ui.horizontal(|ui| {
+            let replace = ui.button("Replace");
+            let cancel = ui.button("Cancel");
+            #[cfg(test)]
+            {
+                buttons.insert("replace-existing-file", replace.rect);
+                buttons.insert("cancel-file-replacement", cancel.rect);
+            }
+            (
+                button_input(&replace).is_some(),
+                button_input(&cancel).is_some(),
+            )
+        })
+        .inner
+    });
+    if modal.inner.1 || modal.should_close() {
+        *selection = None;
+        record_cancelled();
+    } else if modal.inner.0 {
+        save.replace = true;
+    } else {
+        return Poll::Pending;
+    }
+    Poll::Ready(())
 }

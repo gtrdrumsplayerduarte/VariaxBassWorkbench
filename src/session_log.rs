@@ -92,6 +92,7 @@ pub enum Control {
     PodxtFileControl,
     PodxtCommand,
     ShellCommand,
+    SaveReplacement,
     Recording,
     DeviceCheck,
     SharedWidget,
@@ -170,8 +171,19 @@ pub enum WorkbenchHdIntent {
 }
 
 #[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveReplacement {
+    Replaced,
+    Cancelled,
+    Refused,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UiAction {
+    SaveReplacement {
+        decision: SaveReplacement,
+    },
     Button,
     Recording {
         #[serde(flatten)]
@@ -1349,6 +1361,19 @@ impl Operation {
         event: rig_check::Event,
     ) {
         self.record(severity, Event::RigCheck { phase, step, event });
+    }
+
+    pub fn save_replacement(&self, decision: SaveReplacement) {
+        let disposition = match decision {
+            SaveReplacement::Replaced => Disposition::Applied,
+            SaveReplacement::Cancelled => Disposition::Cancelled,
+            SaveReplacement::Refused => Disposition::Blocked,
+        };
+        self.ui(
+            Control::SaveReplacement,
+            UiAction::SaveReplacement { decision },
+            disposition,
+        );
     }
 
     pub fn ui(&self, control: Control, action: UiAction, disposition: Disposition) {

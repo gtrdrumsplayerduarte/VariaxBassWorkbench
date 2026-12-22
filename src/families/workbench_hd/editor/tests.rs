@@ -1116,10 +1116,16 @@ fn new_tab_previews_factory_bundle_and_explicit_open_keeps_it_editable() {
     );
     assert!(editor.dirty());
     assert!(editor.history_available(HistoryAction::Undo));
-    assert_eq!(editor.finish_save_as(factory.clone()), Disposition::Failed);
+    assert_eq!(
+        editor.finish_save_as(factory.clone(), false),
+        Disposition::Failed
+    );
     assert!(editor.dirty());
     let copy = root.path().join("edited.bun");
-    assert_eq!(editor.finish_save_as(copy.clone()), Disposition::Applied);
+    assert_eq!(
+        editor.finish_save_as(copy.clone(), false),
+        Disposition::Applied
+    );
     assert!(!editor.dirty());
     assert_eq!(fs::read(copy).unwrap(), synthetic_files(-5.0).2);
     assert_eq!(fs::read(factory).unwrap(), bundle);
@@ -1303,7 +1309,7 @@ fn librarian_buttons_copy_a_retained_draft_and_paint_the_shared_status() {
     assert_eq!(editor.drafts.entry(destination), Some(("Source", true)));
 
     let saved = temp.path().join("saved.bnk");
-    assert_eq!(editor.finish_save_as(saved), Disposition::Applied);
+    assert_eq!(editor.finish_save_as(saved, false), Disposition::Applied);
     assert!(!editor.dirty());
     assert_eq!(editor.file.as_ref().unwrap().names()[1], "Source");
     assert_eq!(std::fs::read(original).unwrap(), bank);

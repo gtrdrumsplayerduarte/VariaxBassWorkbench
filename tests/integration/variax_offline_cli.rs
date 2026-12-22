@@ -1207,3 +1207,41 @@ fn variax_selector_views_use_editor_choices_and_file_positions() {
     assert_eq!(missing_file.status.code(), Some(1), "{missing_file:?}");
     assert_eq!(fixture.read("bank.vwb"), before);
 }
+
+#[test]
+fn editor_output_replacement_requires_cli_flag_and_refuses_backups() {
+    let fixture = Fixture::new();
+    fixture.put("existing.vwm", b"original");
+    let new = ["variax", "new", "model", "existing.vwm"];
+    fixture.refused(&new, "existing.vwm");
+    assert_eq!(fixture.read("existing.vwm"), b"original");
+    fixture.success(&[new.as_slice(), &["--replace"]].concat());
+    assert!(EditorDocument::open(&fixture.path("existing.vwm")).is_ok());
+
+    fixture.put("bank.vwb", BANK);
+    let extract = ["variax", "extract", "bank.vwb", "1", "0", "existing.vwm"];
+    let before = fixture.read("existing.vwm");
+    fixture.refused(&extract, "existing.vwm");
+    assert_eq!(fixture.read("existing.vwm"), before);
+    fixture.success(&[extract.as_slice(), &["--replace"]].concat());
+
+    fs::create_dir(fixture.path("backup")).unwrap();
+    fixture.put("backup/keep.vwm", b"protected");
+    fixture.refused(
+        &[
+            "variax",
+            "edit",
+            "existing.vwm",
+            "--output",
+            "backup/keep.vwm",
+            "--replace",
+        ],
+        "Cannot replace",
+    );
+    assert_eq!(fixture.read("backup/keep.vwm"), b"protected");
+    assert!(
+        fixture
+            .success(&["variax", "new", "--help"])
+            .contains("--replace")
+    );
+}

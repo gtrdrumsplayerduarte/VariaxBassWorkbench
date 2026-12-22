@@ -919,7 +919,8 @@ fn workbench_hd_open_and_save_as_use_the_shared_picker_and_log_redacted_results(
     app.session_log_panel.use_log(log.clone());
     app.new_tab(&workbench_hd_panel::FAMILY);
     let source = root.path().join("private-hd-source.whd");
-    let collision = root.path().join("private-hd-destination.whd");
+    fs::create_dir(root.path().join("backup")).unwrap();
+    let collision = root.path().join("backup/private-hd-destination.whd");
     let copy = root.path().join("copy.whd");
     fs::write(&source, EMPTY_PRESET).unwrap();
     fs::write(&collision, b"existing").unwrap();
@@ -947,6 +948,7 @@ fn workbench_hd_open_and_save_as_use_the_shared_picker_and_log_redacted_results(
         Some(source.as_path())
     );
     click(&mut app, &ctx, "Save As…");
+    crate::editor::tests::click_prompt(&ctx, &mut app, "replace-existing-file");
     assert!(app.tabs.entries[1].editor.status().1.is_some());
     assert_eq!(
         app.tabs.entries[1].editor.source_path(),

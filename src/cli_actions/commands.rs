@@ -69,10 +69,10 @@ command_specs! { WorkbenchCommand {
     PresetRename => ["preset", "rename"], "INPUT OUTPUT NAME", "Save a renamed preset copy to a new file", Preset;
     FileCopy => ["file", "copy"], "INPUT (OUTPUT | --cancel)", "Atomically copy a regular file to a new path", File;
     VariaxInspect => ["variax", "inspect"], "INPUT [--slot BANK SLOT]", "Inspect a Variax model, bank or collection", Variax;
-    VariaxExtract => ["variax", "extract"], "INPUT BANK SLOT (OUTPUT | --cancel)", "Save a selected bank or collection model to a new file", Variax;
+    VariaxExtract => ["variax", "extract"], "INPUT BANK SLOT (OUTPUT [--replace] | --cancel)", "Save a selected bank or collection model (replacement requires --replace)", Variax;
     VariaxReplace => ["variax", "replace"], "INPUT BANK SLOT MODEL (OUTPUT --confirm | --cancel)", "Replace a model slot in a new copy of a bank or collection", Variax;
-    VariaxEdit => ["variax", "edit"], "INPUT [--slot BANK SLOT] [EDIT...] (--output FILE | --save --confirm | --cancel)", "Edit a Variax document and save the requested result", Variax;
-    VariaxNew => ["variax", "new"], "model|bank|collection (OUTPUT | --cancel) [--author AUTHOR]", "Create a default Workbench model, bank or collection", Variax;
+    VariaxEdit => ["variax", "edit"], "INPUT [--slot BANK SLOT] [EDIT...] (--output FILE [--replace] | --save --confirm | --cancel)", "Edit a Variax document and save the requested result", Variax;
+    VariaxNew => ["variax", "new"], "model|bank|collection (OUTPUT | --cancel) [--author AUTHOR] [--replace]", "Create a default Workbench model, bank or collection (replacement requires --replace)", Variax;
     VariaxChoices => ["variax", "choices"], "electrical | banks FILE | placement FILE | pickup-positions FILE [--slot BANK SLOT] [--body-definitions DIR]", "List Variax selector choices from the editor", Variax;
     VariaxModels => ["variax", "models"], "", "List supported body and pickup model IDs and names", Variax;
     VariaxTunings => ["variax", "tunings"], "[LIBRARY_DIR | --cancel]", "List built-in and optionally saved tuning presets", Variax;
@@ -90,9 +90,9 @@ command_specs! { WorkbenchCommand {
     Wb2TuningSimulation => ["workbench-hd", "simulate-tunings"], "[--source WBAT] [--save-as NEW_WBAT] [--guitar INDEX | --user INDEX | --toggle-guitar INDEX | --toggle-user INDEX | --range-guitar INDEX | --range-user INDEX | --copy | --begin-rename | --rename NAME | --cancel-rename | --delete --confirm]... --close", "Simulate HD tuning lists without a device", WorkbenchHd;
     Wb2OpenBank => ["workbench-hd", "open-bank"], "FILE | --cancel", "Open a Workbench HD bank and list its model names", WorkbenchHd;
     Wb2OpenBundle => ["workbench-hd", "open-bundle"], "FILE | --cancel", "Open a Workbench HD bundle and list its model names", WorkbenchHd;
-    Wb2SavePresetAs => ["workbench-hd", "save-preset-as"], "INPUT (OUTPUT | --cancel)", "Save a Workbench HD preset to a new file", WorkbenchHd;
-    Wb2SaveBankAs => ["workbench-hd", "save-bank-as"], "INPUT (OUTPUT | --cancel)", "Save a Workbench HD bank to a new file", WorkbenchHd;
-    Wb2SaveBundleAs => ["workbench-hd", "save-bundle-as"], "INPUT (OUTPUT | --cancel)", "Save a Workbench HD bundle to a new file", WorkbenchHd;
+    Wb2SavePresetAs => ["workbench-hd", "save-preset-as"], "INPUT (OUTPUT [--replace] | --cancel)", "Save a Workbench HD preset (replacement requires --replace)", WorkbenchHd;
+    Wb2SaveBankAs => ["workbench-hd", "save-bank-as"], "INPUT (OUTPUT [--replace] | --cancel)", "Save a Workbench HD bank (replacement requires --replace)", WorkbenchHd;
+    Wb2SaveBundleAs => ["workbench-hd", "save-bundle-as"], "INPUT (OUTPUT [--replace] | --cancel)", "Save a Workbench HD bundle (replacement requires --replace)", WorkbenchHd;
     PodxtInspect => ["podxt", "inspect"], "INPUT [BANK:TONE]", "Inspect a tone, bank, collection or selected entry", Podxt;
     PodxtControls => ["podxt", "controls"], "INPUT [BANK:TONE] [--packs MASK] [--block BLOCK]", "List available edit keys, values, ranges and choices", Podxt;
     PodxtChannelActions => ["podxt", "channel-actions"], "BACKUP_DIR BANK:TONE", "Show the channel menu for a captured channel", Podxt;
@@ -186,11 +186,11 @@ command_specs! { WorkbenchCommand {
     RigCheckReportCopy => ["rig-check", "report-copy"], "REPORT [NEW_FILE]", "Save an atomic report copy; omit NEW_FILE to choose or cancel", RigCheck;
     RecordingSession => ["recording", "session"], "", "Run the offline recorder and inspect recording plans through stdin", Recording;
     HdTransformRecord => ["hd500x", "transform-record"], "INPUT.json [NEW_OUTPUT.json] | --cancel", "Run the offline policy-1 record transform on initialized bytes", Hd500x;
-    WorkbenchHdEdit => ["workbench-hd", "edit"], "FILE [--slot BANK SLOT | --select-all | --copy | --paste | --set GROUP INDEX uint|float VALUE | --undo | --redo | --revert-to-original]... [--list | --save-as OUTPUT]", "Edit Workbench HD drafts and optionally save them to a new file", WorkbenchHd;
+    WorkbenchHdEdit => ["workbench-hd", "edit"], "FILE [--slot BANK SLOT | --select-all | --copy | --paste | --set GROUP INDEX uint|float VALUE | --undo | --redo | --revert-to-original]... [--list | --save-as OUTPUT [--replace]]", "Edit Workbench HD drafts and optionally save them (replacement requires --replace)", WorkbenchHd;
     HdInspect => ["hd500x", "inspect"], "FILE", "Inspect an offline HD Edit preset, setlist or bundle", Hd500x;
     HdControls => ["hd500x", "controls"], "FILE SLOT", "List the selected preset slot's offline controls", Hd500x;
     HdExtract => ["hd500x", "extract"], "INPUT OUTPUT SETLIST PRESET", "Extract an HD Edit child preset to a new file", Hd500x;
-    HdSaveCopy => ["hd500x", "save-copy"], "INPUT OUTPUT", "Save an exact HD Edit file copy to a new path", Hd500x;
+    HdSaveCopy => ["hd500x", "save-copy"], "INPUT OUTPUT [--replace]", "Save an exact HD Edit file copy (replacement requires --replace)", Hd500x;
     HdEdit => ["hd500x", "edit"], "INPUT OUTPUT SLOT EDIT [VALUES...]", "Edit an offline H5EP effect and save a new copy", Hd500x;
     HdChoice => ["hd500x", "choice"], "INPUT SLOT TYPE MODEL KEY INDEX [--apply OUTPUT | --discard --confirm-discard]", "Preview, apply or discard an offline H5EP choice", Hd500x;
 }}

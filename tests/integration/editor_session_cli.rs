@@ -1556,3 +1556,52 @@ fn podxt_library_browser_saves_named_and_closes_with_each_decision() {
         "Original"
     );
 }
+
+#[test]
+fn session_save_as_replacement_requires_the_flag_and_logs_without_paths() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.path("backup")).unwrap();
+    fs::write(fixture.path("backup/private destination.vwm"), b"keep").unwrap();
+    fs::write(fixture.path("existing output.vwm"), b"before").unwrap();
+    let output = fixture.script(
+        "open variax 'original model.vwm'
+         variax edit --name 'Replacement draft'
+         save-as 'existing output.vwm'
+         save-as 'backup/private destination.vwm' --replace
+         save-as 'existing output.vwm' --replace
+         quit
+",
+    );
+    let errors = failure(&output);
+    assert!(
+        errors.contains("Line 3") && errors.contains("Cannot replace"),
+        "{errors}"
+    );
+    assert_eq!(
+        model(&fixture.path("existing output.vwm")).name(),
+        "Replacement draft"
+    );
+    assert_eq!(
+        fs::read(fixture.path("backup/private destination.vwm")).unwrap(),
+        b"keep"
+    );
+    if DEFAULT_LEVEL == Severity::Trace {
+        let dir = fixture.path("app-data/test-home/Documents/Rig Check/log");
+        let log = dir
+            .read_dir()
+            .unwrap()
+            .map(Result::unwrap)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "jsonl"))
+            .unwrap();
+        let text = fs::read_to_string(log).unwrap();
+        assert!(!text.contains("private destination.vwm") && !text.contains("existing output.vwm"));
+        let decisions: Vec<_> = text
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|row| row["action"]["kind"] == "save_replacement")
+            .map(|row| row["action"]["decision"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(decisions, ["refused", "replaced"]);
+    }
+}
