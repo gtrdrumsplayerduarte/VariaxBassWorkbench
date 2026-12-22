@@ -324,6 +324,11 @@ pub fn download_on_connect<L: Link>(
             // RecallPatchAfterRefresh sends the working program before
             // OnPostDeviceTask does its own playback.
             let playback_failure = (|| {
+                // OUR TESTS ONLY: never replay a rendered program on connect.
+                // The 2026-12-22 run froze the Variax 500 right after it.
+                if procedures::OUR_TESTS_VARIAX_500_LIVE {
+                    return Ok(());
+                }
                 if let Some(program) = working.map_err(PlaybackFailure::Recall)? {
                     let recalled = recall(session, Some(&program)).map_err(PlaybackFailure::Recall);
                     let post_task = if stopping() {

@@ -828,6 +828,7 @@ impl<Rig> UsbInterfaceLink<Rig> {
 
     fn write_usb_packets_using(&self, spec: InterfaceSpec, bytes: &[u8]) -> Result<(), String> {
         refuse_guarded_variax_sysex(bytes)?;
+        dump_full_program(bytes);
         write_packets(
             spec,
             bytes,
@@ -856,6 +857,23 @@ fn refuse_guarded_variax_sysex(bytes: &[u8]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// OUR TESTS ONLY: keep a copy of every full program (0x43) sent, in
+/// Documents/Rig Check/log/our-tests-sent, for offline comparison.
+fn dump_full_program(bytes: &[u8]) {
+    const HEADER: [u8; 7] = [0xf0, 0x00, 0x01, 0x0c, 0x07, 0x00, 0x43];
+    if cfg!(test) || !bytes.starts_with(&HEADER) {
+        return;
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    let Some(home) = home else { return };
+    let folder = std::path::Path::new(&home).join("Documents/Rig Check/log/our-tests-sent");
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis());
+    let _ = std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(folder.join(format!("{millis}-0x43.syx")), bytes));
 }
 
 #[cfg(test)]
