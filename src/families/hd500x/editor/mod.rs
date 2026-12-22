@@ -2324,11 +2324,17 @@ impl HdEditor {
         };
         let completed = operation.clone();
         let discarded = operation.clone();
+        let request = crate::editor::PickRequest::SaveTone {
+            name: suggested.into(),
+        };
+        let request = if matches!(file, HdEditFile::H5ep(_)) {
+            request.editor_save(false)
+        } else {
+            request
+        };
         let started = services.request_picker_with_discard::<Self>(
             ctx,
-            crate::editor::PickRequest::SaveTone {
-                name: suggested.into(),
-            },
+            request,
             move |editor, path, services| {
                 let record = |phase, disposition| {
                     record_hd_file(&completed, input, command, phase, disposition)
@@ -2342,10 +2348,14 @@ impl HdEditor {
                     return;
                 };
                 record(Hd500xFilePhase::Picker, Disposition::Accepted);
-                let saved = match editor.document.save_copy(index, &path) {
+                let saved = match editor.document.save_copy_with_replace(
+                    index,
+                    &path,
+                    services.replace_selected_file,
+                ) {
                     Ok(()) => {
                         editor.hd_message = format!(
-                            "Saved a new offline copy to {}. No device operation occurred.",
+                            "Saved an offline copy to {}. No device operation occurred.",
                             path.display()
                         );
                         true

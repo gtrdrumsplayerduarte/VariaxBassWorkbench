@@ -111,6 +111,7 @@ pub(crate) fn editor_save_target(path: &Path) -> Result<PathBuf, String> {
                         Some(
                             "backup"
                                 | "backups"
+                                | "log"
                                 | "logs"
                                 | "capture"
                                 | "captures"
@@ -126,6 +127,34 @@ pub(crate) fn editor_save_target(path: &Path) -> Result<PathBuf, String> {
         return Err(protected.into());
     }
     Ok(canonical)
+}
+
+/// Confirm both the destination's name and its independently parsed contents.
+pub(crate) fn editor_copy_target(path: &Path) -> Result<(PathBuf, Vec<u8>), ()> {
+    use crate::{document::EditorDocument, pod_preset, workbench_hd_preview::FileKind};
+
+    let canonical = editor_save_target(path).map_err(|_| ())?;
+    let supported_extension = canonical.extension().is_none_or(|extension| {
+        matches!(
+            extension.to_ascii_lowercase().to_str(),
+            Some("vwm" | "l6e" | "l6t" | "tone" | "l6a" | "l6s" | "5xe" | "h5p" | "whd")
+        )
+    });
+    if !supported_extension {
+        return Err(());
+    }
+
+    let bytes = open_candidate(&canonical, crate::document::FILE_BYTES_CEILING).map_err(|_| ())?;
+    let valid = match (bytes.get(..4), bytes.get(8..12)) {
+        (Some(b"H5EP"), _) => pod_preset::HdEditFile::parse(bytes.clone()).is_ok(),
+        (Some(b"FORM"), Some(b"WB2P")) => FileKind::Preset.read_names(&bytes).is_ok(),
+        (Some(b"FORM"), Some(b"L6PA" | b"L6AS" | b"L6FS")) => {
+            EditorDocument::from_file_bytes(bytes.clone(), &canonical).is_ok()
+                || pod_preset::PodTone::import_editor_tone(bytes.clone()).is_ok()
+        }
+        _ => false,
+    };
+    valid.then_some((canonical, bytes)).ok_or(())
 }
 
 pub(crate) fn replace_editor_file(path: &Path, saved: &[u8], edited: &[u8]) -> Result<(), String> {

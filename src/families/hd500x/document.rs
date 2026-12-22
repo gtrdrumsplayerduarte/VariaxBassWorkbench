@@ -1171,8 +1171,17 @@ impl HdDocument {
 
     /// Save an offline copy and advance this entry's saved baseline only on success.
     pub fn save_copy(&mut self, index: usize, path: &Path) -> Result<(), String> {
+        self.save_copy_with_replace(index, path, false)
+    }
+
+    pub fn save_copy_with_replace(
+        &mut self,
+        index: usize,
+        path: &Path,
+        replace: bool,
+    ) -> Result<(), String> {
         Session::initial_rig()
-            .save_hd_editor_copy(&self.hd_library, path, index)
+            .save_hd_editor_copy_with_replace(&self.hd_library, path, index, replace)
             .map_err(|error| hd_rejection_text(&error))?;
         self.hd_library
             .note_saved(index)

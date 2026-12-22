@@ -67,6 +67,7 @@ pub(super) struct DeferredDiscard {
 pub(super) struct EditorServices<'a> {
     pub log: Option<&'a variax_workbench::session_log::SessionLog>,
     pub dialogs: &'a mut dyn FileDialogs,
+    pub replace_selected_file: bool,
     pub picker: &'a mut Picker<PickerAction>,
     #[allow(dead_code)] // Editor-lane migration, see docs/reference/non-blocking-pickers.md.
     pub tab: TabId,
@@ -106,9 +107,31 @@ impl EditorServices<'_> {
         complete: impl FnOnce(&mut E, Option<PathBuf>, &mut EditorServices<'_>) + 'static,
         discard: impl FnOnce() + 'static,
     ) -> bool {
+        let (request, editor_save) = match request {
+            PickRequest::EditorSave {
+                request,
+                match_extension,
+            } => {
+                let extension = match request.as_ref() {
+                    PickRequest::SaveWorkbenchFile { extension, .. } => Some(extension.clone()),
+                    _ => None,
+                };
+                (
+                    *request,
+                    Some(super::EditorSaveSelection {
+                        match_extension,
+                        extension,
+                        prompt_open: false,
+                        replace: false,
+                    }),
+                )
+            }
+            request => (request, None),
+        };
         let action = PickerAction::Tab {
             id: self.tab,
             discard: Box::new(discard),
+            editor_save,
             complete: Box::new(move |editor, path, services| {
                 let editor = (editor as &mut dyn std::any::Any)
                     .downcast_mut::<E>()

@@ -12,7 +12,7 @@ use variax_workbench::{
         PodxtSettingsBuffer, PodxtSwap, PodxtToneHistory, ToneError, list_podxt_files,
         new_podxt_bundle_with_author, parse_podxt_draft, parse_podxt_editor_draft,
         podxt_bundle_tones, podxt_pending_file_changes, read_podxt_file, replace_podxt_draft_tone,
-        revert_podxt_draft, save_open_podxt_tone, save_podxt_draft_copy,
+        revert_podxt_draft, save_open_podxt_tone,
     },
     podxt_live_actions::linked_variax::Panel,
     session_log::{
@@ -562,8 +562,8 @@ impl Draft {
             }
         }
         match resolution {
-            Resolution::Save(destination) => {
-                let result = self.save(destination);
+            Resolution::Save(destination, replace) => {
+                let result = self.save(destination, replace);
                 let named = destination.is_none() && self.named_file;
                 let save_action = if named {
                     PodxtAction::SaveNamedToneAndOpen
@@ -968,7 +968,7 @@ impl Document for Draft {
         changes
     }
 
-    fn save(&mut self, destination: Option<&Path>) -> Result<(), String> {
+    fn save(&mut self, destination: Option<&Path>, replace: bool) -> Result<(), String> {
         let Some(path) = destination else {
             if self.named_file
                 && let Some(bundle) = &mut self.bundle
@@ -983,8 +983,14 @@ impl Document for Draft {
             return self.save_named_tone(false);
         };
         let index = self.selected.unwrap_or(0);
-        save_podxt_draft_copy(&mut self.library, self.bundle.as_mut(), index, path)
-            .map_err(|error| error.detail())?;
+        variax_workbench::pod_preset::save_podxt_draft_copy_with_replace(
+            &mut self.library,
+            self.bundle.as_mut(),
+            index,
+            path,
+            replace,
+        )
+        .map_err(|error| error.detail())?;
         self.source = path.to_owned();
         self.named_file = true;
         Ok(())
@@ -994,6 +1000,7 @@ impl Document for Draft {
         &mut self,
         destination: Option<&Path>,
         _operation: &Operation,
+        replace: bool,
     ) -> Result<(), String> {
         let result = if destination.is_none()
             && self.named_file
@@ -1006,7 +1013,7 @@ impl Document for Draft {
             )
             .map_err(|error| error.detail())
         } else {
-            self.save(destination)
+            self.save(destination, replace)
         };
         result.map_err(|error| ask_save_write_error(&error))
     }
@@ -1019,8 +1026,8 @@ impl Document for Draft {
     ) {
         let action = match (self.bundle.is_some(), resolution) {
             (_, Resolution::Cancel) => PodxtAction::KeepEditingOnClose,
-            (true, Resolution::Save(_)) => PodxtAction::SaveBankAndClose,
-            (false, Resolution::Save(_)) => PodxtAction::SaveToneAndClose,
+            (true, Resolution::Save(..)) => PodxtAction::SaveBankAndClose,
+            (false, Resolution::Save(..)) => PodxtAction::SaveToneAndClose,
             (true, Resolution::Discard) => PodxtAction::DiscardBankOnClose,
             (false, Resolution::Discard) => PodxtAction::DiscardToneOnClose,
             (_, Resolution::Report) => return,

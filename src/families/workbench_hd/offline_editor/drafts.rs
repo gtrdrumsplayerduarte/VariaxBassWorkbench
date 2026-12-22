@@ -145,6 +145,15 @@ impl Drafts {
         source: &mut FileDocument,
         destination: PathBuf,
     ) -> Result<(), String> {
+        self.save_as_with_replace(source, destination, false)
+    }
+
+    pub fn save_as_with_replace(
+        &mut self,
+        source: &mut FileDocument,
+        destination: PathBuf,
+        replace: bool,
+    ) -> Result<(), String> {
         // Clipboard copies can increase the bundle size. Bound the record
         // bytes before encoding them, then check the exact container size.
         let record_bytes: usize = self
@@ -162,6 +171,7 @@ impl Drafts {
             .collect::<Result<Vec<_>, String>>()?;
         source.publish(
             destination,
+            replace,
             records.iter().map(|(slot, bytes)| {
                 (
                     slot.bank_index,

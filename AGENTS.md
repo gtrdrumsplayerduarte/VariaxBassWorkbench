@@ -215,11 +215,17 @@ app actually uses:
   app's own format and built into the app, with a sources file.
 
 Preserve originals. New copies must use atomic non-overwriting saves. **Editor Save
-exception (owner decision 2026-11-25, #241):** the editors' Save may replace the
-preset file the user opened or created in the editor, by writing a temporary file
-in the same folder and renaming it over the original. Save never writes into
-library backups, test logs, captures, vendor archives or firmware; Save As and
-every other copy stay non-overwriting. Validate
+exception (owner decisions 2026-11-25, #241, and 2026-12-21, #633):** the
+editors' Save may replace the eligible preset file opened or created in the
+editor. For New Variax file, editor Save As and Variax Save model as, the owner
+ruled "yes, allow replace with confirmation". These actions may replace an
+eligible model or preset after Replace is confirmed. The existing file
+must be a valid preset with an eligible filename and location. Libraries,
+banks, collections and setlists require a fresh filename. The CLI requires
+`--replace` for these actions to replace an existing file. Replacement
+writes a temporary file in the same folder and renames it over the original.
+Backups, logs, captures, vendor archives and firmware stay protected.
+Exports and other copies stay non-overwriting. Validate
 against original Java/native behavior where practical; label inference, emulated
 behavior, real captures, and unverified behavior distinctly. Report partial
 captures as partial; current-preset metadata is not a full backup.

@@ -117,6 +117,7 @@ impl FileDialogs for FakeDialogs {
             return future;
         }
         let path = match request {
+            PickRequest::EditorSave { request, .. } => return self.start_picker(*request),
             PickRequest::OpenEditorFile(filters) => {
                 debug_assert!(
                     filters
@@ -209,8 +210,16 @@ enum PickerAction {
     Tab {
         id: TabId,
         complete: TabPickerResult,
+        editor_save: Option<EditorSaveSelection>,
         discard: Box<dyn FnOnce()>,
     },
+}
+
+struct EditorSaveSelection {
+    match_extension: bool,
+    extension: Option<String>,
+    prompt_open: bool,
+    replace: bool,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
@@ -2331,13 +2340,12 @@ impl Workbench {
         });
         self.poll_picker(&ctx);
     }
-    fn write_hd_copy(&mut self, index: usize) -> bool {
-        let ctx = egui::Context::default();
+    fn write_hd_copy(&mut self, ctx: &egui::Context, index: usize) -> bool {
         self.test_action(|editor: &mut HdEditor, services| {
-            editor.write_hd_copy(&ctx, services, index)
+            editor.write_hd_copy(ctx, services, index)
         });
-        self.poll_picker(&ctx);
-        self.hd().hd_message.starts_with("Saved a new offline copy")
+        let _ = ctx.run(egui::RawInput::default(), |ctx| self.poll_picker(ctx));
+        self.hd().hd_message.starts_with("Saved an offline copy")
     }
 }
 

@@ -80,9 +80,16 @@ pub(super) fn run(command: W, args: &[OsString]) -> Result<(), CommandError> {
                 .map_err(rejection)?;
             Ok(save(&library, child.index, output_path(output)?)?)
         }
-        (W::HdSaveCopy, [input, output]) => {
+        (W::HdSaveCopy, [input, output, flags @ ..])
+            if flags.is_empty() || matches!(flags, [flag] if flag == "--replace") =>
+        {
             let (library, summary) = open(Path::new(input))?;
-            Ok(save(&library, summary.index, output_path(output)?)?)
+            Ok(save_with_replace(
+                &library,
+                summary.index,
+                output_path(output)?,
+                !flags.is_empty(),
+            )?)
         }
         (W::HdEdit, [input, output, slot, edit @ ..]) => {
             let slot = slot_arg(slot)?;
@@ -188,8 +195,17 @@ fn output_path(arg: &OsStr) -> Result<&Path, String> {
 }
 
 fn save(library: &HdEditorLibrary, entry: usize, output: &Path) -> Result<(), CommandError> {
+    save_with_replace(library, entry, output, false)
+}
+
+fn save_with_replace(
+    library: &HdEditorLibrary,
+    entry: usize,
+    output: &Path,
+    replace: bool,
+) -> Result<(), CommandError> {
     SESSION
-        .save_hd_editor_copy(library, output, entry)
+        .save_hd_editor_copy_with_replace(library, output, entry, replace)
         .map_err(rejection)?;
     outputln!("Saved HD Edit copy to {}", output.display())?;
     Ok(())

@@ -17,6 +17,10 @@ pub struct FileFilter {
 }
 
 pub enum PickRequest {
+    EditorSave {
+        request: Box<PickRequest>,
+        match_extension: bool,
+    },
     OpenEditorFile(#[cfg_attr(target_os = "macos", allow(dead_code))] Vec<FileFilter>),
     #[allow(dead_code)] // Editor-lane migration, see docs/reference/non-blocking-pickers.md.
     OpenWorkbenchFile(Option<PathBuf>),
@@ -48,6 +52,15 @@ pub enum PickRequest {
     SaveRigReport,
 }
 
+impl PickRequest {
+    pub fn editor_save(self, match_extension: bool) -> Self {
+        Self::EditorSave {
+            request: Box::new(self),
+            match_extension,
+        }
+    }
+}
+
 #[cfg(not(test))]
 impl PickRequest {
     fn save_directory(&self) -> Option<PathBuf> {
@@ -74,6 +87,7 @@ impl PickRequest {
             None => dialog,
         };
         match self {
+            Self::EditorSave { request, .. } => request.native(),
             Self::OpenEditorFile(filters) => {
                 let all: Vec<_> = filters
                     .iter()
@@ -160,6 +174,7 @@ impl PickRequest {
 
         let directory = self.save_directory();
         let dialog = match self {
+            Self::EditorSave { request, .. } => return request.native(),
             Self::Artwork | Self::Folder => Dialog::Folder,
             Self::SaveWorkbenchFile { name, extension } => {
                 Dialog::save_in(name_with_extension(name, &extension), directory)
@@ -236,6 +251,7 @@ pub struct Picker<A> {
 struct Pending<A> {
     action: Option<A>,
     future: PickFuture,
+    selection: Option<Option<PathBuf>>,
 }
 
 impl<A> Default for Picker<A> {
@@ -261,6 +277,12 @@ impl<A> Picker<A> {
         self.pending.is_some()
     }
 
+    pub fn is_confirming(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.selection.is_some())
+    }
+
     /// Reject a second request before constructing its native future.
     pub fn start(&mut self, action: A, launch: impl FnOnce() -> PickFuture) -> bool {
         if self.is_open() {
@@ -269,6 +291,7 @@ impl<A> Picker<A> {
         self.pending = Some(Pending {
             action: Some(action),
             future: launch(),
+            selection: None,
         });
         true
     }
@@ -288,17 +311,37 @@ impl<A> Picker<A> {
     }
 
     pub fn poll(&mut self, egui: &egui::Context) -> Option<(A, Option<PathBuf>)> {
+        self.poll_with(egui, |_, _| Poll::Ready(()))
+    }
+
+    /// Keep the picker occupied while a selected destination needs confirmation.
+    pub fn poll_with(
+        &mut self,
+        egui: &egui::Context,
+        confirm: impl FnOnce(&mut A, &mut Option<PathBuf>) -> Poll<()>,
+    ) -> Option<(A, Option<PathBuf>)> {
         let pending = self.pending.as_mut()?;
-        let waker = Waker::from(Arc::new(Repaint(egui.clone())));
-        let Poll::Ready(path) = pending
-            .future
-            .as_mut()
-            .poll(&mut Context::from_waker(&waker))
-        else {
+        if pending.selection.is_none() {
+            let waker = Waker::from(Arc::new(Repaint(egui.clone())));
+            let Poll::Ready(path) = pending
+                .future
+                .as_mut()
+                .poll(&mut Context::from_waker(&waker))
+            else {
+                return None;
+            };
+            pending.selection = Some(path);
+        }
+        let selection = pending.selection.as_mut().expect("the ready selection");
+        if let Some(action) = &mut pending.action
+            && confirm(action, selection).is_pending()
+        {
             return None;
-        };
+        }
         let pending = self.pending.take().expect("the ready picker");
-        pending.action.map(|action| (action, path))
+        pending
+            .action
+            .map(|action| (action, pending.selection.flatten()))
     }
 }
 

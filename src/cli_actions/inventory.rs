@@ -123,7 +123,7 @@ gui_inventory! {
       workbench(W::HdEdit) => [HdEffectEnabled,];
       workbench(W::HdControls) => [HdEffectSlot,];
       workbench(W::VariaxEdit) => [SharedWidget,];
-      workbench(W::Session) => [VariaxEditor, PodxtCommand,];
+      workbench(W::Session) => [VariaxEditor, PodxtCommand, SaveReplacement,];
       workbench(W::PodxtEdit) => [
         PodxtFileControl,
       ];
@@ -142,6 +142,7 @@ gui_inventory! {
       ];
     }
     UiAction {
+      workbench(W::Session) => [SaveReplacement,];
       workbench(W::WorkbenchHdEdit) => [WorkbenchHdEditor,];
       Coverage::Exempt {
         issue: 366,
@@ -397,8 +398,8 @@ gui_inventory! {
         ResetEq,
       ];
       workbench(W::PodxtConvertToLive) => [ConvertToneToLive,];
+      workbench(W::Session) => [SaveCopy,];
       workbench(W::PodxtCopy) => [
-        SaveCopy,
         CopyLockerFileTone,
         SaveLockerClipboard,
       ];

@@ -2926,11 +2926,11 @@ pub(super) mod tests {
         std::fs::write(&target, b"original").unwrap();
         editor.change(|preset| preset.rename("Edit after reading"));
         assert!(editor.dirty());
-        assert!(!editor.save_copy_to(target.clone()));
+        assert!(!editor.save_copy_to(target.clone(), false));
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
         let new = directory.path().join("Copy");
-        assert!(editor.save_copy_to(new.clone()));
+        assert!(editor.save_copy_to(new.clone(), false));
         assert!(!editor.dirty());
         let saved = new.with_extension("vwb");
         reopened.load(&saved);

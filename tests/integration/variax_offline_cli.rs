@@ -1207,3 +1207,77 @@ fn variax_selector_views_use_editor_choices_and_file_positions() {
     assert_eq!(missing_file.status.code(), Some(1), "{missing_file:?}");
     assert_eq!(fixture.read("bank.vwb"), before);
 }
+
+#[test]
+fn editor_output_replacement_requires_cli_flag_and_refuses_backups() {
+    let fixture = Fixture::new();
+    fixture.put("existing.vwm", MODEL);
+    let new = ["variax", "new", "model", "existing.vwm"];
+    fixture.refused(&new, "existing.vwm");
+    assert_eq!(fixture.read("existing.vwm"), MODEL);
+    fixture.success(&[new.as_slice(), &["--replace"]].concat());
+    assert!(EditorDocument::open(&fixture.path("existing.vwm")).is_ok());
+
+    fixture.put("bank.vwb", BANK);
+    let extract = ["variax", "extract", "bank.vwb", "1", "0", "existing.vwm"];
+    let before = fixture.read("existing.vwm");
+    fixture.refused(&extract, "existing.vwm");
+    assert_eq!(fixture.read("existing.vwm"), before);
+    fixture.success(&[extract.as_slice(), &["--replace"]].concat());
+
+    fs::create_dir(fixture.path("backup")).unwrap();
+    fixture.put("backup/keep.vwm", b"protected");
+    fixture.refused(
+        &[
+            "variax",
+            "edit",
+            "existing.vwm",
+            "--output",
+            "backup/keep.vwm",
+            "--replace",
+        ],
+        "Cannot replace",
+    );
+    assert_eq!(fixture.read("backup/keep.vwm"), b"protected");
+    assert!(
+        fixture
+            .success(&["variax", "new", "--help"])
+            .contains("--replace")
+    );
+}
+
+#[test]
+fn variax_new_cannot_replace_firmware_or_other_artifacts_in_a_regular_folder() {
+    let fixture = Fixture::new();
+    let backup = BundleFile::new_default_bundle().unwrap();
+    let firmware = b"FORM\0\0\0\x04VXFL";
+    for (name, original) in [
+        ("amp.vxf", firmware.as_slice()),
+        ("renamed-firmware.vwm", firmware.as_slice()),
+        ("session-log.vwm", &b"{\"category\":\"ui\"}\n"[..]),
+        ("saved-capture.vwm", &b"\xf0\x00\x01\x0c\xf7"[..]),
+        ("archive.vwm", &b"PK\x03\x04"[..]),
+        ("my-guitar.vwb", backup.as_bytes()),
+        ("library-with-model-extension.vwm", backup.as_bytes()),
+    ] {
+        fixture.put(name, original);
+        fixture.refused(
+            &["variax", "new", "model", name, "--replace"],
+            "Cannot replace",
+        );
+        assert_eq!(fixture.read(name), original);
+    }
+    fixture.refused(
+        &[
+            "variax",
+            "new",
+            "bank",
+            "my-guitar.vwb",
+            "--author",
+            "Different",
+            "--replace",
+        ],
+        "Cannot replace",
+    );
+    assert_eq!(fixture.read("my-guitar.vwb"), backup.as_bytes());
+}

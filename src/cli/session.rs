@@ -34,16 +34,16 @@ Paths are relative to the working directory. Use single quotes around Windows pa
   open-downloaded-group FAMILY CAPTURE [FAMILY CAPTURE ...]
                                         Open completed captures in order and focus the first success
   open FAMILY FILE                      Open a new tab
-  new FAMILY KIND FILE [OPTIONS]        Create and open a new file
+  new FAMILY KIND FILE [OPTIONS]        Create and open a file (Variax replacement requires --replace)
   tab [ID]                              List tabs or select one
   window [editor | librarian | hide-librarian]  Inspect or change the active editor and librarian view
   save --confirm                        Save an active Variax tab to its source
-  save-as FILE                          Save to a new path
+  save-as FILE [--replace]              Save a copy (preset replacement requires --replace)
   undo | redo | revert-to-original      Use the active tab's history
   undo | redo | revert-to-original --live [--unit ID] --yes --confirm
                                         Restore the Variax working buffer before updating the tab
-  close [--cancel | --discard --confirm | --save --confirm | --save-as FILE]
-  quit  [--cancel | --discard --confirm | --save --confirm | --save-as FILE]
+  close [--cancel | --discard --confirm | --save --confirm | --save-as FILE [--replace]]
+  quit  [--cancel | --discard --confirm | --save --confirm | --save-as FILE [--replace]]
   help
 
 Close affects the active tab. Quit checks every tab. With pending changes,
@@ -94,7 +94,7 @@ trait Document {
             Choice::Cancel => PodxtAction::CancelInitialRefresh,
         };
         let result = match choice {
-            Choice::Save => match self.save(path) {
+            Choice::Save => match self.save(path, false) {
                 Ok(()) => Ok((true, None, None)),
                 Err(error)
                     if named
@@ -135,7 +135,7 @@ trait Document {
     }
     fn source(&self) -> &Path;
     fn pending_changes(&self) -> Vec<String>;
-    fn save(&mut self, destination: Option<&Path>) -> Result<(), String>;
+    fn save(&mut self, destination: Option<&Path>, replace: bool) -> Result<(), String>;
     fn saved_path<'a>(&'a self, _destination: Option<&'a Path>) -> &'a Path {
         self.source()
     }
@@ -143,8 +143,9 @@ trait Document {
         &mut self,
         destination: Option<&Path>,
         _operation: &Operation,
+        replace: bool,
     ) -> Result<(), String> {
-        self.save(destination)
+        self.save(destination, replace)
     }
     fn history(&mut self, redo: bool, operation: &Operation) -> Result<Disposition, String>;
     fn restore_history(
@@ -302,7 +303,7 @@ enum Resolution<'a> {
     Report,
     Cancel,
     Discard,
-    Save(Option<&'a Path>),
+    Save(Option<&'a Path>, bool),
 }
 
 impl<'a> Resolution<'a> {
@@ -311,11 +312,14 @@ impl<'a> Resolution<'a> {
             [] => Ok(Self::Report),
             [option] if option == "--cancel" => Ok(Self::Cancel),
             [option, confirm] if option == "--discard" && confirm == "--confirm" => Ok(Self::Discard),
-            [option, confirm] if option == "--save" && confirm == "--confirm" => Ok(Self::Save(None)),
+            [option, confirm] if option == "--save" && confirm == "--confirm" => Ok(Self::Save(None, false)),
             [option, path] if option == "--save-as" => {
-                Ok(Self::Save(Some(output_path(path)?)))
+                Ok(Self::Save(Some(output_path(path)?), false))
             }
-            _ => Err("Use --cancel, --discard --confirm or --save --confirm. You can also use --save-as FILE.".into()),
+            [option, path, flag] if option == "--save-as" && flag == "--replace" => {
+                Ok(Self::Save(Some(output_path(path)?), true))
+            }
+            _ => Err("Use --cancel, --discard --confirm or --save --confirm. You can also use --save-as FILE [--replace].".into()),
         }
     }
 }
@@ -546,9 +550,12 @@ impl Session {
             }
             ("tab", [id]) => Ok(self.select_tab(id, operation)?),
             ("window", _) => Ok(self.editor_window(args, operation)?),
-            ("save", [flag]) if flag == "--confirm" => Ok(self.save(None, operation)?),
+            ("save", [flag]) if flag == "--confirm" => Ok(self.save(None, false, operation)?),
             ("save", _) => Err("Save requires --confirm.".into()),
-            ("save-as", [path]) => Ok(self.save(Some(output_path(path)?), operation)?),
+            ("save-as", [path]) => Ok(self.save(Some(output_path(path)?), false, operation)?),
+            ("save-as", [path, flag]) if flag == "--replace" => {
+                Ok(self.save(Some(output_path(path)?), true, operation)?)
+            }
             (command @ ("undo" | "redo" | "revert-to-original"), args) => {
                 let action = parse_history_action(command)?;
                 let live = match args {
@@ -903,6 +910,7 @@ impl Session {
     fn save(
         &mut self,
         destination: Option<&Path>,
+        replace: bool,
         operation: &Operation,
     ) -> Result<String, String> {
         let action = if destination.is_some() {
@@ -911,7 +919,7 @@ impl Session {
             ShellAction::Save
         };
         let document = self.active_document()?;
-        let result = document.save(destination);
+        let result = document.save(destination, replace);
         record_shell(
             &operation.child(document.family().endpoint()),
             action,
@@ -1009,7 +1017,7 @@ impl Session {
                 record_shell(operation, action, Disposition::Blocked);
                 return Err(Self::describe_pending(&pending));
             }
-            Resolution::Save(destination) => {
+            Resolution::Save(destination, replace) => {
                 if destination.is_some() && all_tabs && pending.len() != 1 {
                     record_shell(operation, action, Disposition::Blocked);
                     return Err("Quit with --save-as requires exactly one dirty tab. Save each dirty tab with save-as FILE, then quit.".into());
@@ -1019,7 +1027,7 @@ impl Session {
                         continue;
                     }
                     let document = self.tabs.get_mut(id).expect("close target exists");
-                    let result = document.save_close(destination, trace);
+                    let result = document.save_close(destination, trace, replace);
                     document.close_trace(trace, resolution, outcome(&result));
                     record_target(trace, *id, ShellAction::SaveClose, outcome(&result));
                     result.map_err(|error| format!("Tab {id}: {error}"))?;
@@ -1488,7 +1496,7 @@ mod download_tests {
         );
         assert!(session.captures.contains_key(&1));
         session.open_downloaded("variax", Some(1), &trace).unwrap();
-        let error = session.save(None, &trace).unwrap_err();
+        let error = session.save(None, false, &trace).unwrap_err();
         assert!(error.contains("Use Save As"), "{error}");
     }
 }

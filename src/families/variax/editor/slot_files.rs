@@ -1,5 +1,6 @@
 use super::diagnostics::{self, Command, Decision, Dialog, Disposition, EditorAction, Position};
 use super::{EditorDocument, EditorServices, PathBuf, PickRequest, PresetFile, VariaxEditor, egui};
+#[cfg(test)]
 use variax_workbench::document::save_new;
 pub(super) use variax_workbench::document::with_file_extension;
 
@@ -291,19 +292,24 @@ impl VariaxEditor {
         let request = PickRequest::SaveWorkbenchFile {
             name: format!("{stem}.vwm"),
             extension: "vwm".into(),
-        };
+        }
+        .editor_save(true);
         let bytes = model.as_bytes().to_vec();
         diagnostics::request_picker(
             services,
             ctx,
             request,
             Command::SaveSlot,
-            move |editor, path, _| {
+            move |editor, path, services| {
                 let Some(path) = path else {
                     return Disposition::Cancelled;
                 };
                 let path = with_file_extension(path, "vwm");
-                let result = save_new(&path, &bytes);
+                let result = variax_workbench::document::save_editor_copy(
+                    &path,
+                    &bytes,
+                    services.replace_selected_file,
+                );
                 let outcome = diagnostics::applied_or_failed(result.is_ok());
                 match result {
                     Ok(()) => {
@@ -583,7 +589,7 @@ mod tests {
         click_slot_action(&ctx, &mut app, "save-model");
         assert!(app.variax().error.is_none());
         click_slot_action(&ctx, &mut app, "save-model");
-        assert!(app.variax().error.is_some());
+        crate::editor::tests::click_prompt(&ctx, &mut app, "cancel-file-replacement");
         assert_eq!(fs::read(&existing).unwrap(), b"keep existing bytes");
 
         click_slot_action(&ctx, &mut app, "save-model");

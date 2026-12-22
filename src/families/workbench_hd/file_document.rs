@@ -1,4 +1,4 @@
-//! Shared Workbench HD open and non-overwriting save operations.
+//! Shared Workbench HD open and atomic save operations.
 
 use std::{
     borrow::Cow,
@@ -104,7 +104,15 @@ impl Document {
 
     /// Adopt the new path only once publication has succeeded.
     pub fn save_as(&mut self, destination: PathBuf) -> Result<(), String> {
-        self.save_as_with_edits(destination, &[])
+        self.save_as_with_replace(destination, false)
+    }
+
+    pub fn save_as_with_replace(
+        &mut self,
+        destination: PathBuf,
+        replace: bool,
+    ) -> Result<(), String> {
+        self.publish(destination, replace, std::iter::empty())
     }
 
     /// Save the retained editor revision without changing its history or the
@@ -116,6 +124,7 @@ impl Document {
     ) -> Result<(), String> {
         self.publish(
             destination,
+            false,
             edits.iter().map(|edit| {
                 (
                     edit.bank_index,
@@ -129,6 +138,7 @@ impl Document {
     pub(super) fn publish<'a>(
         &mut self,
         destination: PathBuf,
+        replace: bool,
         edits: impl IntoIterator<Item = (usize, usize, RecordEdit<'a>)>,
     ) -> Result<(), String> {
         let mut edits = edits.into_iter().peekable();
@@ -138,11 +148,11 @@ impl Document {
                 return Err("Workbench HD drafts exceed the offline file size limit.".into());
             }
             let names = self.kind.read_names(&bytes)?;
-            document::save_new(&destination, &bytes)?;
+            document::save_editor_copy(&destination, &bytes, replace)?;
             self.bytes = bytes;
             self.names = names;
         } else {
-            document::save_new(&destination, &self.bytes)?;
+            document::save_editor_copy(&destination, &self.bytes, replace)?;
         }
         self.source = destination;
         Ok(())

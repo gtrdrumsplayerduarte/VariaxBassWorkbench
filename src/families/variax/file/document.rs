@@ -13,7 +13,7 @@ use std::{
     sync::Arc,
 };
 
-pub use crate::shared::document::{save_new, save_new_from};
+pub use crate::shared::document::{save_editor_copy, save_new, save_new_from};
 
 mod browser;
 pub use browser::{LibraryDirectory, is_library_file};
@@ -796,16 +796,24 @@ impl EditorDocument {
     }
 
     pub fn save_copy(&mut self, path: &Path) -> Result<(), String> {
+        self.save_copy_with_replace(path, false)
+    }
+
+    pub fn save_copy_with_replace(&mut self, path: &Path, replace: bool) -> Result<(), String> {
         self.end_gesture();
-        save_new(path, self.as_bytes())?;
+        crate::document::save_editor_copy(path, self.as_bytes(), replace)?;
         self.mark_saved();
         Ok(())
     }
 
     /// Publish a new file and use it as the source for subsequent Save actions.
     pub fn save_as(&mut self, path: &Path) -> Result<(), String> {
+        self.save_as_with_replace(path, false)
+    }
+
+    pub fn save_as_with_replace(&mut self, path: &Path, replace: bool) -> Result<(), String> {
         let path = with_file_extension(path.to_owned(), self.extension());
-        self.save_copy(&path)?;
+        self.save_copy_with_replace(&path, replace)?;
         self.source = path;
         Ok(())
     }

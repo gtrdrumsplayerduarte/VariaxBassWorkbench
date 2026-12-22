@@ -911,7 +911,8 @@ fn hd_type19_stage_lifecycle_covers_context_open_save_collision_and_revert() {
         pod_save: [Some(collision.clone()), Some(saved.clone())].into(),
         ..Default::default()
     });
-    assert!(!save.write_hd_copy(index));
+    assert!(!save.write_hd_copy(&context, index));
+    click_prompt(&context, &mut save, "cancel-file-replacement");
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep existing");
     assert_eq!(
         save.hd().hd_type19_pending.get(&(index, slot, control)),
@@ -923,7 +924,7 @@ fn hd_type19_stage_lifecycle_covers_context_open_save_collision_and_revert() {
         &dirty_bytes,
         "collision preserves every in-memory byte",
     );
-    assert!(save.write_hd_copy(index));
+    assert!(save.write_hd_copy(&context, index));
     assert_eq!(
         std::fs::read(&saved).unwrap(),
         dirty_bytes,
@@ -1497,7 +1498,8 @@ fn hd_type13_stage_lifecycle_covers_context_open_save_collision_and_revert() {
         pod_save: [Some(collision.clone()), Some(saved.clone())].into(),
         ..Default::default()
     });
-    assert!(!save.write_hd_copy(index));
+    assert!(!save.write_hd_copy(&context, index));
+    click_prompt(&context, &mut save, "cancel-file-replacement");
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep existing");
     assert_eq!(
         save.hd().hd_type13_pending.get(&(index, slot, control)),
@@ -1509,7 +1511,7 @@ fn hd_type13_stage_lifecycle_covers_context_open_save_collision_and_revert() {
         &dirty_bytes,
         "collision retains complete in-memory bytes",
     );
-    assert!(save.write_hd_copy(index));
+    assert!(save.write_hd_copy(&context, index));
     assert_eq!(
         std::fs::read(&saved).unwrap(),
         dirty_bytes,
@@ -2442,7 +2444,8 @@ fn hd_type11_save_collision_reopen_and_revert_for_model(model_id: u32) {
         pod_save: [Some(collision.clone()), Some(saved.clone())].into(),
         ..Default::default()
     });
-    assert!(!app.write_hd_copy(index));
+    assert!(!app.write_hd_copy(&context, index));
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&collision).unwrap(), b"preserve existing");
     assert!(app.hd().hd_library.is_dirty(index));
     assert_eq!(
@@ -2457,7 +2460,7 @@ fn hd_type11_save_collision_reopen_and_revert_for_model(model_id: u32) {
     } else {
         assert!(app.hd().hd_type12_pending.is_empty());
     }
-    assert!(app.write_hd_copy(index));
+    assert!(app.write_hd_copy(&context, index));
     assert_eq!(std::fs::read(&saved).unwrap(), applied_first);
     assert!(!app.hd().hd_library.is_dirty(index));
     assert_eq!(
@@ -3254,6 +3257,7 @@ fn hd_editor_library_workflow_edits_and_saves_a_new_copy_offline() {
     assert!(matches!(app.test_pending(), Some(Pending::QuitHd)));
     prompt_frame(&context, &mut app, vec![]);
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "replace-existing-file");
     assert!(!app.permit_close);
     assert!(app.hd().hd_library.is_dirty(0));
     assert_eq!(std::fs::read(&sentinel).unwrap(), b"keep");
@@ -3420,7 +3424,7 @@ fn exercise_hd_editor_explicit_replacement_lifecycle(
         .into(),
         ..Default::default()
     });
-    assert!(!app.write_hd_copy(index)); // Save dialog cancellation.
+    assert!(!app.write_hd_copy(&context, index)); // Save dialog cancellation.
     assert!(app.hd().hd_library.is_dirty(index));
     app.request_close(&context);
     assert!(matches!(app.test_pending(), Some(Pending::QuitHd)));
@@ -3430,9 +3434,11 @@ fn exercise_hd_editor_explicit_replacement_lifecycle(
 
     app.request_close(&context);
     click_prompt(&context, &mut app, "save"); // A directory cannot be the destination.
+    click_prompt(&context, &mut app, "replace-existing-file");
     assert!(app.test_pending().is_some());
     assert!(app.hd().hd_library.is_dirty(index));
     click_prompt(&context, &mut app, "save"); // Existing destination is preserved.
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.test_pending().is_some());
     assert!(app.hd().hd_library.is_dirty(index));
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep destination");
@@ -3538,9 +3544,11 @@ fn hd_effect_enable_ui_edits_one_flag_and_guards_copy_save_and_quit() {
 
     app.request_close(&context);
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "replace-existing-file");
     assert!(app.test_pending().is_some());
     assert!(app.hd().hd_library.is_dirty(index));
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.test_pending().is_some());
     assert!(app.hd().hd_library.is_dirty(index));
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep destination");
@@ -3991,6 +3999,7 @@ fn hd_editor_vintage_pre_type1b_value_patches_through_gui_save_and_quit_offline(
     app.request_close(&context);
     assert!(matches!(app.test_pending(), Some(Pending::QuitHd)));
     click_prompt(&context, &mut app, "save");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert!(app.hd().hd_library.is_dirty(index));
     assert!(!app.permit_close);
     assert_eq!(
@@ -4677,6 +4686,7 @@ fn hd_type10_and_type9_choices_stage_and_apply_independently_for(model_id: u32) 
         ..Default::default()
     });
     click_hd_editor(&context, &mut app, "save-hd-copy");
+    click_prompt(&context, &mut app, "cancel-file-replacement");
     assert_eq!(std::fs::read(&collision).unwrap(), b"keep existing");
     assert!(app.hd().hd_library.is_dirty(index));
     let copy = directory.path().join("type10-copy.5xe");
@@ -5231,7 +5241,8 @@ fn hd_file_frames_log_pointer_keyboard_and_picker_outcomes_with_identical_saved_
         let temp = tempfile::tempdir().unwrap();
         let source = temp.path().join("private-source-label.5xe");
         let invalid = temp.path().join("private-invalid-label.5xe");
-        let collision = temp.path().join("private-existing-label.5xe");
+        std::fs::create_dir(temp.path().join("backup")).unwrap();
+        let collision = temp.path().join("backup/private-existing-label.5xe");
         let output = temp.path().join("private-result-label.5xe");
         let mut original = sample_hd_editor_preset();
         original.extend_from_slice(b"private-preset-trailer");
@@ -5299,6 +5310,8 @@ fn hd_file_frames_log_pointer_keyboard_and_picker_outcomes_with_identical_saved_
         click_hd_editor(&context, &mut app, apply);
         click_hd_editor(&context, &mut app, "save-hd-copy");
         click_hd_editor(&context, &mut app, "save-hd-copy");
+        click_prompt(&context, &mut app, "replace-existing-file");
+        assert!(app.hd().hd_message.contains("Cannot replace"));
         let save_as = egui::Modifiers {
             shift: true,
             ..command

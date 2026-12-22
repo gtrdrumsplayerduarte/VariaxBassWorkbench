@@ -261,9 +261,9 @@ impl WorkbenchHdTab {
         self.file.as_ref().map(Document::kind)
     }
 
-    fn finish_save_as(&mut self, destination: PathBuf) -> Disposition {
+    fn finish_save_as(&mut self, destination: PathBuf, replace: bool) -> Disposition {
         let file = self.file.as_mut().expect("the open Workbench HD file");
-        let result = self.drafts.save_as(file, destination);
+        let result = self.drafts.save_as_with_replace(file, destination, replace);
         let outcome = if result.is_ok() {
             Disposition::Applied
         } else {
@@ -301,6 +301,11 @@ impl WorkbenchHdTab {
             name,
             extension: kind.extension().into(),
         };
+        let request = if kind == FileKind::Preset {
+            request.editor_save(false)
+        } else {
+            request
+        };
         let completion = invocation.clone();
         let discarded = invocation.clone();
         let started = services.request_picker_with_discard(
@@ -313,7 +318,7 @@ impl WorkbenchHdTab {
                     } else {
                         path
                     };
-                    editor.finish_save_as(path)
+                    editor.finish_save_as(path, services.replace_selected_file)
                 });
                 if let Some(invocation) = completion {
                     invocation.record_file_result(outcome);

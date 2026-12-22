@@ -207,7 +207,6 @@ pub(super) struct VariaxEditor {
     librarian: librarian::Librarian,
     export_selection: std::collections::BTreeSet<(usize, usize)>,
     new_file: Option<NewFile>,
-    new_model_collision: Option<(PathBuf, diagnostics::Operation)>,
     bank_rename: Option<BankRename>,
     #[cfg(test)]
     bank_slots: HashMap<usize, Rect>,
@@ -355,7 +354,6 @@ impl VariaxEditor {
             librarian: Default::default(),
             export_selection: Default::default(),
             new_file: None,
-            new_model_collision: None,
             bank_rename: None,
             #[cfg(test)]
             bank_slots: HashMap::new(),
@@ -847,6 +845,11 @@ impl VariaxEditor {
             name: patch_filename(name, extension),
             extension: extension.into(),
         };
+        let request = if extension == "vwm" {
+            request.editor_save(true)
+        } else {
+            request
+        };
         let continuation_ctx = ctx.clone();
         let closing = matches!(self.pending, Some(GuitarPending::Quit));
         let started = diagnostics::request_picker(
@@ -856,7 +859,7 @@ impl VariaxEditor {
             Command::SaveAs,
             move |editor, path, services| {
                 let outcome = if let Some(path) = path {
-                    let saved = editor.save_copy_to(path);
+                    let saved = editor.save_copy_to(path, services.replace_selected_file);
                     if saved
                         && continue_after_save
                         && (!closing || editor.current_editor_pending_changes().is_empty())
@@ -887,7 +890,7 @@ impl VariaxEditor {
         }
     }
 
-    fn save_copy_to(&mut self, path: PathBuf) -> bool {
+    fn save_copy_to(&mut self, path: PathBuf, replace: bool) -> bool {
         let Some(document) = &mut self.document else {
             return false;
         };
@@ -896,7 +899,7 @@ impl VariaxEditor {
                 Some(pending) => pending.destination(&path)?,
                 None => path,
             };
-            document.save_as(&path)?;
+            document.save_as_with_replace(&path, replace)?;
             Ok(document.source.clone())
         })();
         match result {
@@ -1073,7 +1076,6 @@ impl VariaxEditor {
             || self.bank_rename.is_some()
             || self.author_preference.is_some()
             || self.new_file.is_some()
-            || self.new_model_collision.is_some()
     }
 
     fn apply_change(
@@ -1885,7 +1887,9 @@ impl VariaxEditor {
                     .as_mut()
                     .ok_or("The library is closed.".to_owned())
                     .and_then(|library| {
-                        library.document.save_as(&path)?;
+                        library
+                            .document
+                            .save_as_with_replace(&path, services.replace_selected_file)?;
                         library.path = Some(library.document.source.clone());
                         Ok(())
                     });
@@ -2631,7 +2635,6 @@ impl FamilyTab for VariaxEditor {
     }
     fn local_prompt(&mut self, ctx: &egui::Context, services: &mut EditorServices<'_>) {
         self.variax_pending_dialog(services, ctx);
-        self.new_model_collision_dialog(ctx, services);
         self.preference_dialog(ctx, services);
         self.tuning_presets_dialog(ctx);
         self.slot_replacement_dialog(services, ctx);

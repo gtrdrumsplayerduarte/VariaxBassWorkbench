@@ -132,7 +132,7 @@ Earlier captures from floating windows using test presets with device discovery 
   Open Tone Locker to browse local files and the PODxt Live tones and setup
   banks side by side, including imported library backups offline. Open multiple
   bundle and collection browsers and drag groups between compatible libraries.
-  Browser Save updates its opened file; Save As creates a new copy.
+  Browser Save updates its opened file. Browser Save As creates a new copy.
   New collection opens an empty library; New starter collection includes one tone.
   On a supported connection, the Tuner toolbar button or Ctrl/Command+T
   opens the Digital and Analog tuner.

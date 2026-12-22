@@ -25,8 +25,8 @@ pub(super) fn trace_resolution(
     let choice = match resolution {
         Resolution::Cancel => Decision::Cancel,
         Resolution::Discard => Decision::Discard,
-        Resolution::Save(None) => Decision::Save,
-        Resolution::Save(Some(_)) => Decision::SaveAs,
+        Resolution::Save(None, _) => Decision::Save,
+        Resolution::Save(Some(_), _) => Decision::SaveAs,
         Resolution::Report => return,
     };
     decision(operation, Dialog::UnsavedChanges, choice, disposition);
@@ -68,7 +68,7 @@ impl VariaxDocument {
         let result = if matches!(choice, Decision::MatchFilename) {
             self.document.save_matching_model_name()
         } else {
-            self.save(None)
+            self.save(None, false)
         };
         operation.variax_editor(
             EditorAction::CommandResult {
@@ -132,7 +132,7 @@ impl VariaxDocument {
             Resolution::Report => Err(
                 "Unsaved Variax edits. Use --cancel, --discard --confirm, --save --confirm or --save-as FILE.".into(),
             ),
-            Resolution::Save(path) => self.save(path),
+            Resolution::Save(path, replace) => self.save(path, replace),
             Resolution::Discard => {
                 self.document.discard_changes();
                 Ok(())
@@ -141,12 +141,12 @@ impl VariaxDocument {
         };
         trace_resolution(operation, resolution, outcome(&result));
         if result.is_err()
-            && matches!(resolution, Resolution::Save(None))
+            && matches!(resolution, Resolution::Save(None, _))
             && continue_after_failed_named_ask_save()
         {
             return Ok(());
         }
-        if matches!(resolution, Resolution::Save(_)) {
+        if matches!(resolution, Resolution::Save(..)) {
             result.map_err(|error| ask_save_write_error(&error))
         } else {
             result
@@ -305,9 +305,10 @@ impl VariaxDocument {
         options: &[String],
         operation: &Operation,
     ) -> Result<String, String> {
-        let (retry, options) = match options {
-            [flag, rest @ ..] if flag == "--retry" => (true, rest),
-            _ => (false, options),
+        let (retry, replace, options) = match options {
+            [flag, rest @ ..] if flag == "--retry" => (true, false, rest),
+            [flag, rest @ ..] if flag == "--replace" => (false, true, rest),
+            _ => (false, false, options),
         };
         let resolution = file_resolution(options)?;
         if retry && !self.model_collision {
@@ -339,7 +340,7 @@ impl VariaxDocument {
                 Disposition::Accepted,
             );
         }
-        let result = self.create_model(path, resolution, operation);
+        let result = self.create_model(path, resolution, operation, replace);
         operation.variax_editor(EditorAction::CommandResult { command }, outcome(&result));
         result
     }
@@ -349,17 +350,18 @@ impl VariaxDocument {
         path: &str,
         resolution: Resolution<'_>,
         operation: &Operation,
+        replace: bool,
     ) -> Result<String, String> {
         let path = output_path(path)?;
-        if std::fs::symlink_metadata(path).is_ok() {
+        if !replace && std::fs::symlink_metadata(path).is_ok() {
             self.model_collision = true;
-            return Err("Model filename already in use. Choose a new path with variax new-model FILE --retry.".into());
+            return Err("Model filename already in use. Use --replace to replace it, or choose a new path with --retry.".into());
         }
         // Defer discard until the new model has been written and parsed successfully.
         if !matches!(resolution, Resolution::Discard) {
             self.resolve_dirty(resolution, operation)?;
         }
-        if let Err(error) = create_new("model", path, "") {
+        if let Err(error) = create_new("model", path, "", replace) {
             self.model_collision = std::fs::symlink_metadata(path).is_ok();
             return Err(error);
         }
@@ -478,7 +480,7 @@ fn require_audition_model(document: &EditorDocument) -> Result<(), String> {
 
 fn file_resolution(options: &[String]) -> Result<Resolution<'_>, String> {
     match Resolution::parse(options)? {
-        Resolution::Save(None) => Err("Use --save-as FILE to save a new copy.".into()),
+        Resolution::Save(None, _) => Err("Use --save-as FILE to save a new copy.".into()),
         resolution => Ok(resolution),
     }
 }

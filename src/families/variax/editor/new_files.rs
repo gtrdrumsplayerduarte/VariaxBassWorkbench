@@ -4,7 +4,9 @@ use super::{
 };
 #[cfg(feature = "usb")]
 use variax_workbench::bundle::BackupBundle;
-use variax_workbench::{bundle::BundleFile, document::save_new};
+#[cfg(test)]
+use variax_workbench::document::save_new;
+use variax_workbench::{bundle::BundleFile, document::save_editor_copy};
 
 #[cfg(test)]
 pub(super) use variax_workbench::bundle::synthetic_backup;
@@ -51,6 +53,7 @@ impl FileKind {
 pub(super) struct NewFile {
     path: PathBuf,
     contents: NewFileContents,
+    replace: bool,
 }
 
 enum NewFileContents {
@@ -66,10 +69,6 @@ impl NewFile {
             #[cfg(feature = "usb")]
             NewFileContents::Backup(_) => Command::ConvertLibraryBackup,
         }
-    }
-
-    fn is_model(&self) -> bool {
-        matches!(self.contents, NewFileContents::Template(FileKind::Model))
     }
 
     pub(super) fn destination(&self, path: &Path) -> Result<PathBuf, String> {
@@ -137,88 +136,27 @@ impl VariaxEditor {
             name: suggested.into(),
             extension: extension.into(),
         };
+        let request = if matches!(kind, FileKind::Model) {
+            request.editor_save(true)
+        } else {
+            request
+        };
         diagnostics::request_picker(
             services,
             ctx,
             request,
             kind.diagnostic_command(),
-            move |editor, path, _| {
+            move |editor, path, services| {
                 let Some(path) = path else {
                     return Disposition::Cancelled;
                 };
                 editor.queue_new_file(NewFile {
                     path: super::slot_files::with_file_extension(path, extension),
+                    replace: services.replace_selected_file,
                     contents: NewFileContents::Template(kind),
                 })
             },
         )
-    }
-
-    fn report_new_model_collision(&mut self, path: &Path) -> bool {
-        // Also catch a dangling symlink. The final save still uses the atomic
-        // non-overwriting path, regardless of this advisory check.
-        if std::fs::symlink_metadata(path).is_err() {
-            return false;
-        }
-        self.new_model_collision = Some((path.to_owned(), diagnostics::begin()));
-        self.error = None;
-        true
-    }
-
-    pub(super) fn new_model_collision_dialog(
-        &mut self,
-        ctx: &egui::Context,
-        services: &mut EditorServices<'_>,
-    ) {
-        let Some((path, trace)) = self.new_model_collision.clone() else {
-            return;
-        };
-        Self::with_operation(&trace, || {
-            self.new_model_collision_prompt(ctx, services, &path)
-        });
-    }
-
-    fn new_model_collision_prompt(
-        &mut self,
-        ctx: &egui::Context,
-        services: &mut EditorServices<'_>,
-        path: &Path,
-    ) {
-        let modal = egui::Modal::new(egui::Id::new("variax-new-model-collision")).show(ctx, |ui| {
-            ui.heading("Model filename already in use");
-            ui.label(path.display().to_string());
-            ui.horizontal(|ui| {
-                let retry = ui.button("Choose a different name…");
-                let cancel = ui.button("Cancel");
-                #[cfg(test)]
-                {
-                    services
-                        .prompt_buttons
-                        .insert("retry-new-model", retry.rect);
-                    services
-                        .prompt_buttons
-                        .insert("cancel-new-model-collision", cancel.rect);
-                }
-                (
-                    diagnostics::decision(&retry, Dialog::NewModelCollision, Decision::Retry),
-                    diagnostics::decision(&cancel, Dialog::NewModelCollision, Decision::Cancel),
-                )
-            })
-            .inner
-        });
-        let (retry, cancel) = modal.inner;
-        let dismissed = (!cancel)
-            .then(|| diagnostics::modal_dismissal(&modal))
-            .flatten();
-        if let Some(input) = dismissed {
-            diagnostics::decision_input(Dialog::NewModelCollision, Decision::Cancel, input);
-        }
-        if cancel
-            || dismissed.is_some()
-            || retry && Self::choose_new_file(FileKind::Model, ctx, services)
-        {
-            self.new_model_collision = None;
-        }
     }
 
     #[cfg(feature = "usb")]
@@ -258,6 +196,7 @@ impl VariaxEditor {
                         editor.queue_new_file(NewFile {
                             path: super::slot_files::with_file_extension(path, "vwb"),
                             contents: NewFileContents::Backup(backup),
+                            replace: false,
                         })
                     },
                 );
@@ -271,9 +210,6 @@ impl VariaxEditor {
     }
 
     fn queue_new_file(&mut self, pending: NewFile) -> Disposition {
-        if pending.is_model() && self.report_new_model_collision(&pending.path) {
-            return Disposition::Blocked;
-        }
         if let Err(error) = pending.destination(&pending.path) {
             self.error = Some(error);
             return Disposition::Failed;
@@ -292,7 +228,6 @@ impl VariaxEditor {
             return Disposition::NoOp;
         };
         let command = pending.command();
-        let is_model = pending.is_model();
         let requested = pending.path.clone();
         let result = (|| -> Result<_, String> {
             let path = pending.destination(&requested)?;
@@ -312,7 +247,7 @@ impl VariaxEditor {
                     (document, status)
                 }
             };
-            save_new(&path, document.as_bytes())?;
+            save_editor_copy(&path, document.as_bytes(), pending.replace)?;
             Ok((document, path, status))
         })();
         let outcome = match result {
@@ -320,9 +255,6 @@ impl VariaxEditor {
                 self.adopt_document(document, Some(&path));
                 self.status = status;
                 Disposition::Applied
-            }
-            Err(_) if is_model && self.report_new_model_collision(&requested) => {
-                Disposition::Blocked
             }
             Err(error) => {
                 self.error = Some(error);
@@ -605,7 +537,7 @@ mod tests {
     }
 
     #[test]
-    fn file_menu_creates_models_bundles_and_collections_without_overwriting_or_losing_edits() {
+    fn file_menu_creates_models_bundles_and_collections_without_losing_edits() {
         let (ctx, mut app) = app();
         let directory = tempfile::tempdir().unwrap();
         let collision = directory.path().join("existing.vwm");
@@ -634,8 +566,8 @@ mod tests {
         assert!(app.has_prompt());
         assert_eq!(app.variax().document.as_ref().unwrap().as_bytes(), before);
 
-        click_prompt(&ctx, &mut app, "retry-new-model");
-        frame(&ctx, &mut app, vec![]);
+        click_prompt(&ctx, &mut app, "cancel-file-replacement");
+        choose_file(&ctx, &mut app, "New Model…");
         let model = model.with_extension("vwm");
         let defaults = PresetFile::default_legacy_model().unwrap();
         assert_eq!(
@@ -695,11 +627,10 @@ mod tests {
     }
 
     #[test]
-    fn new_model_replace_choice_can_retry_or_cancel_without_losing_edits() {
+    fn new_model_replace_and_cancel_preserve_the_draft_until_publication() {
         let (ctx, mut app) = app();
         let directory = tempfile::tempdir().unwrap();
         let original = directory.path().join("existing.vwm");
-        let replacement = directory.path().join("different.vwm");
         let original_bytes = include_bytes!("../../../../tests/fixtures/editor-preset.vwm");
         save_new(&original, original_bytes).unwrap();
         app.variax_mut().load(&original);
@@ -707,65 +638,41 @@ mod tests {
             .change(|preset| preset.rename("Keep this edit"));
         let edited = app.variax().document.as_ref().unwrap().as_bytes().to_vec();
         app.dialogs = Box::new(FakeDialogs {
-            // A native Replace choice returns the existing path.
-            save: [
-                Some(original.clone()),
-                None,
-                Some(original.clone()),
-                Some(original.clone()),
-                Some(replacement.clone()),
-            ]
-            .into(),
+            save: [Some(original.clone()), Some(original.clone())].into(),
             ..Default::default()
         });
-
-        let assert_preserved = |app: &Workbench| {
-            assert_eq!(fs::read(&original).unwrap(), original_bytes);
-            assert_eq!(
-                app.variax().source_path.as_deref(),
-                Some(original.as_path())
-            );
-            let document = app.variax().document.as_ref().unwrap();
-            assert_eq!(document.as_bytes(), edited);
-            assert!(document.is_dirty() && document.can_undo());
-        };
+        let capture = diagnostics::TestCapture::open();
+        app.session_log_panel.use_log(capture.log.clone());
 
         choose_file(&ctx, &mut app, "New Model…");
-        assert_preserved(&app);
-        assert!(
-            app.variax().new_file.is_none(),
-            "a known collision should offer a different name before asking about unsaved edits"
-        );
-        click_prompt(&ctx, &mut app, "retry-new-model");
-        frame(&ctx, &mut app, vec![]);
+        click_prompt(&ctx, &mut app, "cancel-file-replacement");
         assert!(!app.has_prompt());
-        assert_preserved(&app);
-
-        choose_file(&ctx, &mut app, "New Model…");
-        click_prompt(&ctx, &mut app, "cancel-new-model-collision");
-        assert!(!app.has_prompt());
-        assert_preserved(&app);
-
-        choose_file(&ctx, &mut app, "New Model…");
-        click_prompt(&ctx, &mut app, "retry-new-model");
-        frame(&ctx, &mut app, vec![]);
-        assert!(!replacement.exists());
-        assert_preserved(&app);
-        click_prompt(&ctx, &mut app, "discard");
-
         let document = app.variax().document.as_ref().unwrap();
-        assert_eq!(document.as_bytes(), fs::read(&replacement).unwrap());
+        assert_eq!(document.as_bytes(), edited);
+        assert!(document.is_dirty() && document.can_undo());
+
+        choose_file(&ctx, &mut app, "New Model…");
+        click_prompt(&ctx, &mut app, "replace-existing-file");
+        assert!(app.has_prompt());
+        assert_eq!(fs::read(&original).unwrap(), original_bytes);
+        click_prompt(&ctx, &mut app, "discard");
+        let document = app.variax().document.as_ref().unwrap();
         assert_eq!(document.preset().name(), "Default Patch");
+        assert_eq!(fs::read(&original).unwrap(), document.as_bytes());
         assert!(!document.is_dirty());
-        assert_eq!(
-            app.variax().source_path.as_deref(),
-            Some(replacement.as_path())
-        );
-        assert_eq!(fs::read(original).unwrap(), original_bytes);
+
+        let (text, records) = capture.finish();
+        assert!(!text.contains(directory.path().to_str().unwrap()));
+        let decisions: Vec<_> = records
+            .iter()
+            .filter(|record| record["action"]["kind"] == "save_replacement")
+            .map(|record| record["action"]["decision"].as_str().unwrap())
+            .collect();
+        assert_eq!(decisions, ["cancelled"]);
     }
 
     #[test]
-    fn a_destination_created_during_the_unsaved_prompt_offers_retry() {
+    fn a_destination_created_during_the_unsaved_prompt_is_preserved() {
         let (ctx, mut app) = app();
         let directory = tempfile::tempdir().unwrap();
         let destination = directory.path().join("new.vwm");
@@ -781,11 +688,8 @@ mod tests {
         assert!(app.has_prompt());
         save_new(&destination, b"concurrent file").unwrap();
         click_prompt(&ctx, &mut app, "discard");
-        assert!(
-            app.has_prompt(),
-            "late collision should offer a different name"
-        );
-        click_prompt(&ctx, &mut app, "cancel-new-model-collision");
+        assert!(!app.has_prompt());
+        assert!(app.variax().error.is_some());
 
         assert_eq!(fs::read(destination).unwrap(), b"concurrent file");
         let document = app.variax().document.as_ref().unwrap();

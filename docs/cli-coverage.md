@@ -327,7 +327,8 @@ variax render coefficients.bin
 
 Opening a standalone Variax model parks the library and its selected slot.
 Return can save a new copy, discard with confirmation, or cancel when the model has
-unsaved edits. If a new-model filename collides, use `--retry` with a new path.
+unsaved edits. If a new-model filename collides, use `--replace` to
+replace it or `--retry` with a new path.
 Importing from a verified local backup publishes a fresh library in both
 decision paths. `--keep` retains the draft and `--replace --confirm` opens
 the new library after successful publication. `render` uses the selected
@@ -488,7 +489,7 @@ of the selected startup library remains on
 
 `podxt library-browser save ID --confirm` saves a named browser, and its
 `close ID` accepts `--save --confirm`, `--discard --confirm`, or `--cancel`.
-Save As remains the non-overwriting `save-copy` command.
+Use `podxt library-browser save-copy ID FILE` with a new path for Save As.
 
 `podxt collection-list FILE` and `podxt collection-open FILE BANK:TONE` browse
 and open a Bass PODxt Live collection member. `podxt collection-warning
@@ -569,7 +570,13 @@ including earlier tabs whose saves succeeded. `close --save-as FILE` saves
 the active tab to a new path before closing. `quit --save-as FILE` saves a
 sole dirty tab to a new path and closes the session. With multiple dirty
 tabs, select each tab and use `save-as FILE` before retrying Quit. Variax and
-PODxt Save As adopt the new path. Variax Save As appends the extension when
+PODxt Save As adopt the new path. Add `--replace` after the output path
+to replace an eligible destination for `save-as`, `close --save-as` or
+`quit --save-as`. The same flag is available for Variax New and Extract,
+Variax Edit with `--output`, HD500X `save-copy` and Workbench HD Edit with
+`--save-as`. Replacement requires an eligible existing model or preset with a supported
+extension or no extension. Banks, collections, setlists and libraries require
+a fresh filename. Variax Save As appends the extension when
 needed, and in-place Save shares the editor's protected-path and
 external-change checks. HD500X uses the copy policy described below.
 
@@ -617,9 +624,9 @@ Use `revert-to-original` to restore the opened tone or bundle in one undoable st
 A Tone Locker library browser has its own collection history. In an editor
 session, use `podxt library-browser history ID undo`, `redo` or
 `revert-to-original` with the same prefix. Use
-`podxt library-browser save-copy ID FILE` to save the result.
+`podxt library-browser save-copy ID FILE` to save the result to a new path.
 
-PODxt Save Copy takes an explicit new path. Use `save-as FILE` to keep
+Use `save-as FILE [--replace]` to keep
 editing or save a copy as part of Close or Quit. `podxt revert --confirm`
 restores the current saved baseline. `open podxt FILE` opens a separate tab.
 `podxt open FILE` replaces the active document and checks the same pending-file
