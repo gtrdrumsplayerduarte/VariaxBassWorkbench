@@ -964,6 +964,10 @@ impl Bridge {
                 RouteClass::LinuxVariaxUsbInterface => {
                     "Linux Variax USB Interface (hardware untested)"
                 }
+                RouteClass::WindowsVariaxUsbInterface => {
+                    "Windows Variax USB Interface through WinUSB (hardware untested)"
+                }
+                RouteClass::Unspecified => "no route on this system",
                 RouteClass::MacPodxtInterrupt => "macOS USB interface 0",
                 RouteClass::MacVariaxViaPodxtUsb => "macOS USB interface 1 via PODxt Live",
                 RouteClass::LinuxPodxtRawMidi => "Linux ALSA raw MIDI via PODxt Live USB",

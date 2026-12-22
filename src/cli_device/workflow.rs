@@ -521,6 +521,8 @@ pub(super) fn run<B: Backend>(
                 ConnectionStage::Verification,
                 Outcome::Started,
             );
+            // The Variax 500 read-only test profile lists only the read actions.
+            let read_only_profile = std::cell::Cell::new(false);
             let result = operation.observe_device(|| {
                 let location = bridge.location.as_ref().ok_or_else(|| {
                     Failure::refused(
@@ -650,6 +652,7 @@ pub(super) fn run<B: Backend>(
                 if stopping() {
                     return Err(Failure::cancelled());
                 }
+                read_only_profile.set(identity.read_only);
                 publish_read_identity(&mut row, identity, settings)?;
                 pod_verified |= is_pod;
                 Ok(())
@@ -680,7 +683,7 @@ pub(super) fn run<B: Backend>(
                         feature = "usb",
                         any(target_os = "linux", target_os = "macos", target_os = "windows")
                     ))]
-                    if !is_pod {
+                    if !is_pod && !read_only_profile.get() {
                         use crate::variax_device_sync::Action as SyncAction;
                         for (action, commands) in [
                             (

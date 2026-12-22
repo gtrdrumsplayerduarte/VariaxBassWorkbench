@@ -361,7 +361,21 @@ impl<Rig> UsbInterfaceLink<Rig> {
             },
         )?;
         settle_macos_claim(self.route, std::thread::sleep);
+        #[cfg(target_os = "windows")]
+        self.reset_winusb_pipes();
         Ok(())
+    }
+
+    /// WinUSB keeps each pipe's data toggle across a release and a later
+    /// claim, while the interface returns to its first state: the second
+    /// session then reads nothing until the cable is replugged (#262 Windows
+    /// run, 2026-12-22). Resetting both pipes clears the toggle and any stale
+    /// transfer. A failure is reported by the next exchange, so it is ignored.
+    #[cfg(target_os = "windows")]
+    fn reset_winusb_pipes(&self) {
+        for endpoint in [self.spec.endpoint_in, self.spec.endpoint_out] {
+            let _ = self.handle.clear_halt(endpoint);
+        }
     }
 
     /// Bus and port path of the USB handle used for this capture.
