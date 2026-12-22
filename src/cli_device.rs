@@ -920,13 +920,14 @@ const DECLARED_ROUTES: [RouteClass; 3] = [
     RouteClass::MacPodxtInterrupt,
     RouteClass::MacVariaxViaPodxtUsb,
 ];
-#[cfg(target_os = "windows")]
+// Tests keep the shared route table: their fixtures name the Linux routes.
+#[cfg(all(target_os = "windows", not(test)))]
 const DECLARED_ROUTES: [RouteClass; 3] = [
     RouteClass::WindowsVariaxUsbInterface,
     RouteClass::Unspecified,
     RouteClass::Unspecified,
 ];
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", all(target_os = "windows", not(test)))))]
 const DECLARED_ROUTES: [RouteClass; 3] = [
     RouteClass::LinuxVariaxUsbInterface,
     RouteClass::LinuxPodxtRawMidi,
