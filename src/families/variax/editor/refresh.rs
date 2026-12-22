@@ -1323,12 +1323,11 @@ impl VariaxEditor {
             if stored_preset_recalled {
                 self.live_refresh_recalled(&attachment);
             }
-            self.status = format!(
-                "Read 60 guitar presets and {bank_name_count} bank names. Use Save As to keep this library."
-            );
+            self.status = format!("Read 60 guitar presets and {bank_name_count} bank names.");
+            self.hint_download_save();
         } else {
             self.status = format!(
-                "Read 60 guitar presets and {bank_name_count} bank names. The download is ready to open."
+                "Read 60 guitar presets and {bank_name_count} bank names. Choose Open downloaded library… before saving a .vwb file."
             );
         }
         if let Some(warning) = playback_warning {
@@ -1392,6 +1391,7 @@ impl VariaxEditor {
                     self.adopt_document(document, None);
                     self.library_origin = Some(origin);
                     self.status = "Opened the downloaded Variax library.".into();
+                    self.hint_download_save();
                     Disposition::Applied
                 }
                 Err(error) => {
@@ -1403,6 +1403,20 @@ impl VariaxEditor {
             Disposition::Blocked
         };
         diagnostics::command_result(Command::OpenDownloadedLibrary, outcome);
+    }
+
+    fn hint_download_save(&mut self) {
+        let hint = if self
+            .document
+            .as_ref()
+            .and_then(EditorDocument::selection)
+            .is_some()
+        {
+            " Choose Save As… to save a .vwb file."
+        } else {
+            " Select a bank preset, then choose Save As… to save a .vwb file."
+        };
+        self.status.push_str(hint);
     }
 }
 
@@ -2072,6 +2086,7 @@ pub(super) mod tests {
             assert_eq!(document.selection(), None);
             assert!(document.selected_bank().is_none());
             assert_eq!(document.preset().name(), "Preset 85");
+            assert!(editor.status.contains("Select a bank preset"));
         }
     }
 
@@ -2677,7 +2692,7 @@ pub(super) mod tests {
         let document = editor.document.as_ref().unwrap();
         assert_eq!(document.as_bytes(), bytes);
         assert!(document.is_dirty() && document.can_undo());
-        assert!(editor.status.contains("ready to open"));
+        assert!(editor.status.contains("Choose Open downloaded library…"));
     }
 
     #[test]
@@ -2889,6 +2904,11 @@ pub(super) mod tests {
         wait_for_completion(editor, &ctx);
 
         let document = editor.document.as_ref().unwrap();
+        assert!(
+            editor
+                .status
+                .contains("Choose Save As… to save a .vwb file")
+        );
         assert_eq!(document.selection(), Some((3, 2)));
         assert!(!document.is_dirty());
         assert!(!document.can_undo());
@@ -2909,13 +2929,16 @@ pub(super) mod tests {
         assert!(!editor.save_copy_to(target.clone()));
         assert!(editor.dirty());
         assert_eq!(std::fs::read(&target).unwrap(), b"original");
-        let new = directory.path().join("Copy.vwb");
+        let new = directory.path().join("Copy");
         assert!(editor.save_copy_to(new.clone()));
         assert!(!editor.dirty());
-        assert_eq!(
-            EditorDocument::open(&new).unwrap().banks().unwrap().len(),
-            12
-        );
+        let saved = new.with_extension("vwb");
+        reopened.load(&saved);
+        assert_eq!(reopened.source_path(), Some(saved.as_path()));
+        let banks = reopened.document.as_ref().unwrap().banks().unwrap();
+        assert_eq!(banks.len(), 12);
+        assert!(banks.iter().all(|bank| bank.presets().len() == 5));
+        assert_eq!(banks[3].presets()[2].name(), "Edit after reading");
     }
 
     #[test]
@@ -2956,7 +2979,7 @@ pub(super) mod tests {
             editor.refresh.latest_download.as_ref().unwrap().attachment,
             second.device.key
         );
-        assert!(editor.status.contains("ready to open"));
+        assert!(editor.status.contains("Choose Open downloaded library…"));
     }
 
     #[test]
@@ -3069,6 +3092,11 @@ pub(super) mod tests {
                     && row["action"]["decision"] == "discard")
         );
         assert_eq!(editor.document.as_ref().unwrap().as_bytes(), bytes);
+        assert!(
+            editor
+                .status
+                .contains("Choose Save As… to save a .vwb file")
+        );
         assert!(editor.has_current_guitar_library());
     }
 
