@@ -16,7 +16,7 @@ use super::catalogue::{
 };
 use super::diagnostics::{self as diagnostic, Choice, Phase, Prompt, Status};
 use super::port::RigPort;
-use super::record::{Mode, Outcome, RunRecord, SavePhase, StepRecord, utc_now};
+use super::record::{Mode, Outcome, RIG_STATE_PENDING, RunRecord, SavePhase, StepRecord, utc_now};
 use super::skip_recovery::{self, RecoveryOffer};
 use super::steps::{self, RunData};
 use crate::session_log::{Endpoint, Operation};
@@ -554,9 +554,58 @@ impl<'a> Runner<'a> {
             Status::Finished
         };
         diagnostic::complete(final_status);
+        self.summarize_rig_state();
         self.run.finished = true;
         self.write_report();
         (self.run, self.data)
+    }
+
+    fn summarize_rig_state(&mut self) {
+        let guard = self.run.step(RIG_GUARD);
+        let previous = self
+            .run
+            .rig_state
+            .trim_start_matches(RIG_STATE_PENDING)
+            .trim();
+        if guard.started.is_some() {
+            if previous.is_empty() {
+                self.run.rig_state = "The final rig check did not confirm the starting state. Confirm the rig by hand.".into();
+            }
+            return;
+        }
+
+        let steps = RUN_ORDER
+            .iter()
+            .filter(|&&id| {
+                id != RIG_GUARD
+                    && catalogue::step(id).is_some_and(|step| {
+                        matches!(step.kind, Kind::Device | Kind::Guided | Kind::Audio)
+                    })
+                    && (self.run.step(id).started.is_some()
+                        || self
+                            .run
+                            .prior_attempts
+                            .iter()
+                            .any(|attempt| attempt.id == id && attempt.started.is_some()))
+            })
+            .map(ToString::to_string)
+            .collect::<Vec<_>>();
+        let mut summary =
+            if steps.is_empty() && !self.data.touched_podxt && !self.data.touched_variax {
+                "no device step ran; the devices were not touched.".into()
+            } else {
+                let mut summary = "The final rig check (6.2) was skipped.".to_string();
+                if !steps.is_empty() {
+                    summary.push_str(&format!(" Device steps that ran: {}.", steps.join(", ")));
+                }
+                summary.push_str(" Confirm the rig by hand.");
+                summary
+            };
+        if !previous.is_empty() {
+            summary.push(' ');
+            summary.push_str(previous);
+        }
+        self.run.rig_state = summary;
     }
 
     fn note_direct_usb_release(&mut self, result: Result<Vec<String>, String>) {

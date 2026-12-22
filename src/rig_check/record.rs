@@ -404,6 +404,8 @@ pub struct RunRecord {
 pub const GIT_COMMIT: Option<&str> = option_env!("RIG_CHECK_GIT_COMMIT");
 pub const RUSTC_VERSION: Option<&str> = option_env!("RIG_CHECK_RUSTC_VERSION");
 
+pub(super) const RIG_STATE_PENDING: &str = "Not checked yet.";
+
 impl RunRecord {
     pub fn new(mode: Mode, started: String) -> Self {
         Self {
@@ -426,7 +428,7 @@ impl RunRecord {
             continuation_pending: false,
             blocked_resume: None,
             resume_cleanup: None,
-            rig_state: "Not checked yet.".into(),
+            rig_state: RIG_STATE_PENDING.into(),
             rig_description: "Rig not identified yet".into(),
             finished: false,
             stopped_at: None,

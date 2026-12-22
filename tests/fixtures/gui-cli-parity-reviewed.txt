@@ -241,7 +241,7 @@ src/rig_check/gui/mod.rs Wizard::result clicked*8 consume_key text_edit_singleli
 src/rig_check/gui/mod.rs Wizard::review_navigation clicked*2 consume_key
 src/rig_check/gui/mod.rs Wizard::save TextEdit::singleline clicked*2
 src/rig_check/gui/mod.rs Wizard::start_notice clicked*2
-src/rig_check/gui/mod.rs Wizard::summary clicked*2
+src/rig_check/gui/mod.rs Wizard::summary clicked*3
 src/rig_check/gui/mod.rs Wizard::technical_toggle clicked
 src/rig_check/gui/mod.rs Wizard::waiting clicked
 src/rig_check/gui/mod.rs button Button::new
