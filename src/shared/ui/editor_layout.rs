@@ -15,9 +15,9 @@ use eframe::egui::{Pos2, Rect, Vec2, vec2};
 
 use super::body_canvas::fitted_stage;
 
-/// Original Workbench tuning-strip geometry, in logical points.
+/// Compact Workbench tuning-strip geometry, in logical points.
 ///
-/// The status is outside the band; row rectangles overlay the fretboard art.
+/// The status is outside the band; row rectangles overlay the fretboard diagram.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TuningBandLayout {
     pub scale: f32,
@@ -27,7 +27,7 @@ pub struct TuningBandLayout {
     pub flat: Rect,
     pub sharp: Rect,
     pub fretboard: Rect,
-    /// Original marker centres, kept separate from clipped hit rectangles.
+    /// String, marker, and control row centres.
     pub row_centres: [f32; 6],
     pub rows: [Rect; 6],
     pub string_labels: [Rect; 6],
@@ -39,27 +39,18 @@ pub struct TuningBandLayout {
     pub status: Rect,
 }
 
-/// Compute the original strip as a single uniformly scaled layout. Normal
-/// windows use native logical size; small regions shrink all controls together.
+/// Fit the diagram and its controls together to the available region.
 pub fn tuning_band_layout(available: Rect, twelve_string: bool) -> TuningBandLayout {
     let available = finite_workspace(available);
     const WIDTH: f32 = 829.0;
     const HEIGHT: f32 = 140.0;
-    let fit = (available.width() / WIDTH)
-        .min(available.height() / HEIGHT)
-        .min(1.0);
+    let fit = (available.width() / WIDTH).min(available.height() / HEIGHT);
     // Round inward so the last edge remains within the available rect.
-    let scale = if fit < 1.0 {
-        fit * (1.0 - f32::EPSILON * 4.0)
-    } else {
-        fit
-    };
+    let scale = fit * (1.0 - f32::EPSILON * 4.0);
     let rect = |x: f32, y: f32, w: f32, h: f32| {
         Rect::from_min_size(available.min + vec2(x, y) * scale, vec2(w, h) * scale)
     };
-    // Workbench's original pixel centres use alternating 10 and 11 px steps.
-    let centres = [3.5, 13.5, 24.5, 34.5, 45.5, 56.5];
-    let label_y = [37.0, 48.0, 59.0, 70.0, 81.0, 92.0];
+    let row_top = [37.0, 48.0, 59.0, 70.0, 81.0, 92.0];
     TuningBandLayout {
         scale,
         band: rect(0.0, 0.0, WIDTH, 122.0),
@@ -68,24 +59,21 @@ pub fn tuning_band_layout(available: Rect, twelve_string: bool) -> TuningBandLay
         flat: rect(443.0, 7.0, 26.0, 25.0),
         sharp: rect(473.0, 7.0, 25.0, 24.0),
         fretboard: rect(119.0, 33.0, 708.0, 76.0),
-        row_centres: centres.map(|y| available.top() + (33.0 + y) * scale),
-        rows: std::array::from_fn(|i| {
-            rect(119.0, 33.0 + centres[i] - 5.0, 708.0, 10.0)
-                .intersect(rect(119.0, 33.0, 708.0, 76.0))
-        }),
+        row_centres: row_top.map(|y| available.top() + (y + 5.0) * scale),
+        rows: row_top.map(|y| rect(119.0, y, 708.0, 10.0)),
         string_labels: std::array::from_fn(|i| {
             if twelve_string {
-                rect(69.0, label_y[i], 16.0, 10.0)
+                rect(69.0, row_top[i], 16.0, 10.0)
             } else {
-                rect(40.0, label_y[i], 45.0, 10.0)
+                rect(40.0, row_top[i], 45.0, 10.0)
             }
         }),
-        shift_labels: std::array::from_fn(|i| rect(85.0, label_y[i], 18.0, 10.0)),
-        note_labels: std::array::from_fn(|i| rect(103.0, label_y[i], 16.0, 10.0)),
+        shift_labels: std::array::from_fn(|i| rect(85.0, row_top[i], 18.0, 10.0)),
+        note_labels: std::array::from_fn(|i| rect(103.0, row_top[i], 16.0, 10.0)),
         reset: rect(84.0, 110.0, 35.0, 11.0),
         twelve_string: twelve_string.then(|| rect(0.0, 37.0, 69.0, 85.0)),
         twelve_rows: twelve_string
-            .then(|| std::array::from_fn(|i| rect(0.0, label_y[i], 69.0, 10.0))),
+            .then(|| std::array::from_fn(|i| rect(0.0, row_top[i], 69.0, 10.0))),
         status: rect(13.0, 124.0, 735.0, 16.0),
     }
 }
@@ -361,9 +349,11 @@ mod tuning_band_tests {
                 for twelve in [false, true] {
                     let viewport = Rect::from_min_size(Pos2::ZERO, size);
                     let layout = tuning_band_layout(viewport, twelve);
-                    assert_eq!(layout.scale, 1.0);
-                    assert!(layout.scale <= 1.15);
-                    assert_eq!(layout.fretboard.size(), vec2(708.0, 76.0));
+                    assert!((layout.band.width() - viewport.width()).abs() < 0.01);
+                    assert!(
+                        (layout.fretboard.size() - vec2(708.0, 76.0) * layout.scale).length()
+                            < 0.01
+                    );
                     assert!(viewport.contains_rect(layout.status));
                     assert!(!layout.band.intersects(layout.status));
                     assert!(!layout.flat.intersects(layout.fretboard));
@@ -395,20 +385,18 @@ mod tuning_band_tests {
                         }
                     }
                     for pair in layout.string_labels.windows(2) {
-                        assert!(((pair[1].center().y - pair[0].center().y) - 11.0).abs() < 0.01);
+                        assert!(
+                            ((pair[1].center().y - pair[0].center().y) - 11.0 * layout.scale).abs()
+                                < 0.01
+                        );
                         assert!(!pair[0].intersects(pair[1]));
                     }
-                    let expected = [3.5, 13.5, 24.5, 34.5, 45.5, 56.5];
-                    for (index, (row, y)) in layout.rows.iter().zip(expected).enumerate() {
+                    for (index, row) in layout.rows.iter().enumerate() {
                         assert!(layout.fretboard.contains_rect(*row));
-                        assert!(
-                            (layout.row_centres[index] - layout.fretboard.top() - y).abs() < 0.01
-                        );
-                        if index > 0 {
-                            assert!((row.center().y - layout.fretboard.top() - y).abs() < 0.01);
-                        } else {
-                            assert_eq!(row.top(), layout.fretboard.top());
-                        }
+                        assert!((row.center().y - layout.row_centres[index]).abs() < 0.01);
+                        assert_eq!(row.center().y, layout.string_labels[index].center().y);
+                        assert_eq!(row.center().y, layout.shift_labels[index].center().y);
+                        assert_eq!(row.center().y, layout.note_labels[index].center().y);
                     }
                 }
             }
