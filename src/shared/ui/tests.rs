@@ -3053,8 +3053,12 @@ fn bottom_band_regions_fit_tuning_under_the_body_and_inspector() {
         assert!(six.inspector.height() >= twelve.inspector.height());
         assert_eq!(six.tuning.width(), workspace.width());
         assert_eq!(six.tuning.bottom(), workspace.bottom());
-        let band_height = six.tuning.height();
-        assert!(band_height <= 164.1, "{size:?}: {band_height}");
+        let band = editor_layout::tuning_band_layout(six.tuning, false);
+        assert_inside(six.tuning, band.status);
+        assert!(
+            six.tuning.height() <= editor_layout::BOTTOM_TUNING_HEIGHT,
+            "{size:?}"
+        );
         assert!(six.body.width() <= art.x && six.body.height() <= art.y);
         assert!(six.body.bottom() < six.tuning.top());
         assert_eq!(
@@ -3737,7 +3741,7 @@ fn original_tuning_band_renders_and_accepts_lane_clicks() {
                     output.neck,
                 ] {
                     assert!(
-                        band.band.contains_rect(rect),
+                        band.band.expand(0.5 / density).contains_rect(rect),
                         "{rect:?} outside {:?}",
                         band.band
                     );
@@ -3770,6 +3774,72 @@ fn original_tuning_band_renders_and_accepts_lane_clicks() {
             );
             harness.run_screen(size, density, vec![pointer(point, false)], |_, ui| draw(ui));
             assert!(events.borrow().iter().any(|event| matches!(event, TuningEvent::Shift { id: 3, semitones } if *semitones > 0)), "{:?}", events.borrow());
+        }
+    }
+}
+
+#[test]
+fn compact_tuning_dots_are_painted_on_every_string_at_each_size() {
+    for twelve in [false, true] {
+        for density in [1.0, 2.0] {
+            let mut harness = Harness::new();
+            let labels = std::array::from_fn(|index| (index as i32 - 2).to_string());
+            let mut rows = open_rows(&labels);
+            for (index, row) in rows.iter_mut().enumerate() {
+                row.shift = index as i32 - 2;
+            }
+            let mut previous_width = 0.0;
+            for size in [
+                egui::vec2(600.0, 100.0),
+                egui::vec2(960.0, 680.0),
+                egui::vec2(1120.0, 760.0),
+                egui::vec2(1470.0, 866.0),
+            ] {
+                let mut layout = None;
+                let frame = harness.run_screen(size, density, vec![], |_, ui| {
+                    let panel = TuningPanel::new(&rows);
+                    layout = Some(if twelve {
+                        panel.original_twelve().show(ui)
+                    } else {
+                        panel.original_band().show(ui)
+                    });
+                });
+                let layout = layout.unwrap();
+                assert!(layout.neck.width() > previous_width);
+                previous_width = layout.neck.width();
+
+                let mut strings = Vec::new();
+                let mut dots = Vec::new();
+                for clipped in frame.shapes {
+                    match clipped.shape {
+                        egui::Shape::LineSegment { points, stroke }
+                            if stroke.color == theme::MUTED =>
+                        {
+                            strings.push(points);
+                        }
+                        egui::Shape::Circle(circle) if circle.fill == theme::AMBER => {
+                            dots.push(circle.center);
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(strings.len(), 6);
+                assert_eq!(dots.len(), 6);
+                for (((string, dot), row), input) in strings
+                    .iter()
+                    .zip(dots)
+                    .zip(layout.rows.iter())
+                    .zip(rows.iter())
+                {
+                    assert_eq!(dot.y, string[0].y);
+                    assert_eq!(dot.y, string[1].y);
+                    assert_eq!(dot.y, row.y);
+                    assert!(row.lane.contains(dot));
+                    assert!((dot.y - row.shift_cell.center().y).abs() <= 1.0 / density);
+                    assert!((string[0].x..=string[1].x).contains(&dot.x));
+                    assert_eq!(layout.semitone_at(dot.x), input.shift);
+                }
+            }
         }
     }
 }

@@ -26,7 +26,7 @@ use variax_workbench::{
     preset::PresetText,
     ui::{
         theme,
-        tuning_panel::{TuningEvent, TuningPanel, TuningRow, semitone_at},
+        tuning_panel::{TuningEvent, TuningPanel, TuningRow},
     },
 };
 
@@ -1110,6 +1110,7 @@ impl VariaxEditor {
                 _ => None,
             })
         });
+        let released_shift = released.map(|pointer| output.semitone_at(pointer.x));
         let mut events = output.events.into_iter().peekable();
         while let Some(event) = events.next() {
             match event {
@@ -1152,8 +1153,8 @@ impl VariaxEditor {
                     }
                 }
                 TuningEvent::DragFinished { id } => {
-                    if can_edit && let Some(pointer) = released {
-                        self.set_string_shift(id, semitone_at(output.neck, pointer.x), true);
+                    if can_edit && let Some(semitones) = released_shift {
+                        self.set_string_shift(id, semitones, true);
                     }
                     self.neck_edit_trace = None;
                     if let Some(document) = &mut self.document {

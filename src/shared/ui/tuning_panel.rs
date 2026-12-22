@@ -4,7 +4,7 @@
 //! The caller chooses the string order. [`TuningRow::id`] comes back on each
 //! event. Lock, Reset, the global ♭ / ♯ pair, and the −12…+12 neck report
 //! events only. The caller owns the shifts, the note names, and the shift
-//! text. There is no fretboard image and there are no inlay dots.
+//! text. Both layouts draw the semitone scale and strings natively.
 
 use eframe::egui::{
     self, Align2, CornerRadius, FontId, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2, vec2,
@@ -202,9 +202,14 @@ impl<'a> TuningPanel<'a> {
                     Sense::hover(),
                 );
                 let neck = neck_rect(column, &table.inner.rows, self.row_height);
+                let scale = NeckScale::standard(neck);
                 let (flat, sharp, flattened, sharpened) =
                     accidentals(ui, &self, neck, table.inner.tools_y);
-                paint_neck(ui, neck, &table.inner.rows);
+                paint_neck(
+                    ui,
+                    scale,
+                    table.inner.rows.iter().map(|row| (row.y, row.low)),
+                );
                 let mut events = table.inner.events;
                 if flattened {
                     events.push(TuningEvent::FlattenAll);
@@ -218,7 +223,7 @@ impl<'a> TuningPanel<'a> {
                         Pos2::new(neck.center().x, row.y),
                         vec2(neck.width(), self.row_height),
                     );
-                    if let Some(event) = lane_input(ui, &self, row, neck, lane) {
+                    if let Some(event) = lane_input(ui, &self, row, scale, lane) {
                         events.extend(event);
                     }
                     rows.push(TuningRowGeom {
@@ -230,7 +235,7 @@ impl<'a> TuningPanel<'a> {
                         detune_cell: row.detune_cell,
                     });
                 }
-                paint_labels(ui, neck, table.inner.footer_y);
+                paint_labels(ui, scale, table.inner.footer_y, COMPACT);
                 TablePaint {
                     events,
                     enable: table.inner.enable,
@@ -257,6 +262,7 @@ impl<'a> TuningPanel<'a> {
             neck: painted.neck,
             rows: painted.rows,
             twelve_band: None,
+            scale: NeckScale::standard(painted.neck),
         }
     }
 }
@@ -272,6 +278,14 @@ pub struct TuningOutput {
     pub neck: Rect,
     pub rows: Vec<TuningRowGeom>,
     pub twelve_band: Option<super::editor_layout::TuningBandLayout>,
+    scale: NeckScale,
+}
+
+impl TuningOutput {
+    /// Convert a pointer position on this panel to its nearest semitone.
+    pub fn semitone_at(&self, x: f32) -> i32 {
+        self.scale.semitone_at(x)
+    }
 }
 
 pub struct TuningRowGeom {
@@ -326,7 +340,6 @@ impl TuningPanel<'_> {
         band.flat = snap(band.flat);
         band.sharp = snap(band.sharp);
         band.reset = snap(band.reset);
-        band.fretboard = snap(band.fretboard);
         band.rows = band.rows.map(snap);
         band.string_labels = band.string_labels.map(snap);
         band.shift_labels = band.shift_labels.map(snap);
@@ -433,31 +446,23 @@ impl TuningPanel<'_> {
             events.push(TuningEvent::Reset);
             record(ui, SharedWidget::TuningReset, input);
         }
-        let texture_id = egui::Id::new("variax-original-fretboard");
-        let cached = ui
-            .ctx()
-            .data(|data| data.get_temp::<egui::TextureHandle>(texture_id));
-        let texture = cached.unwrap_or_else(|| {
-            let image =
-                image::load_from_memory(include_bytes!("../../../assets/ui/variax/fretboard.png"))
-                    .expect("bundled fretboard image")
-                    .to_rgba8();
-            let size = [image.width() as usize, image.height() as usize];
-            let color = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-            let texture = ui.ctx().load_texture(
-                "variax-original-fretboard",
-                color,
-                egui::TextureOptions::LINEAR,
-            );
-            ui.ctx()
-                .data_mut(|data| data.insert_temp(texture_id, texture.clone()));
-            texture
-        });
-        ui.painter().image(
-            texture.id(),
-            band.fretboard,
-            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-            egui::Color32::WHITE,
+        let scale = NeckScale {
+            rect: band.fretboard,
+            factor: band.scale,
+        };
+        paint_neck(
+            ui,
+            scale,
+            band.row_centres
+                .into_iter()
+                .enumerate()
+                .map(|(i, y)| (y, i >= 4)),
+        );
+        paint_labels(
+            ui,
+            scale,
+            band.fretboard.bottom() + 5.5 * band.scale,
+            8.0 * band.scale,
         );
         let mut rows = Vec::new();
         for (index, row) in self.rows.iter().take(6).enumerate() {
@@ -512,7 +517,7 @@ impl TuningPanel<'_> {
                 mix_cell: None,
                 detune_cell: None,
             };
-            if let Some(input) = lane_input(ui, self, &laid, band.fretboard, band.rows[index]) {
+            if let Some(input) = lane_input(ui, self, &laid, scale, band.rows[index]) {
                 events.extend(input);
             }
             rows.push(TuningRowGeom {
@@ -535,6 +540,7 @@ impl TuningPanel<'_> {
             neck: band.fretboard,
             rows,
             twelve_band: self.original_twelve.then_some(band),
+            scale,
         }
     }
 
@@ -956,24 +962,49 @@ fn reveal_on_focus(response: &egui::Response) {
     }
 }
 
-/// Horizontal center of one semitone. −12 and +12 sit `SCALE_INSET` in from
-/// the neck, and 0 is the center.
-pub fn scale_x(neck: Rect, semitone: i32) -> f32 {
-    let semitone = semitone.clamp(SEMITONE_MIN, SEMITONE_MAX);
-    let left = neck.left() + SCALE_INSET;
-    let width = (neck.width() - SCALE_INSET * 2.0).max(1.0);
-    left + width * (semitone - SEMITONE_MIN) as f32 / (SEMITONE_MAX - SEMITONE_MIN) as f32
+#[derive(Clone, Copy)]
+struct NeckScale {
+    rect: Rect,
+    factor: f32,
 }
 
-/// Nearest semitone to a screen x, clamped to −12…+12.
-pub fn semitone_at(neck: Rect, x: f32) -> i32 {
-    let left = neck.left() + SCALE_INSET;
-    let width = (neck.width() - SCALE_INSET * 2.0).max(1.0);
-    if !x.is_finite() {
-        return 0;
+impl NeckScale {
+    fn standard(rect: Rect) -> Self {
+        Self { rect, factor: 1.0 }
     }
-    let t = (x - left) / width * (SEMITONE_MAX - SEMITONE_MIN) as f32 + SEMITONE_MIN as f32;
-    t.round().clamp(SEMITONE_MIN as f32, SEMITONE_MAX as f32) as i32
+
+    fn span(self) -> (f32, f32) {
+        let inset = SCALE_INSET * self.factor;
+        (
+            self.rect.left() + inset,
+            (self.rect.width() - 2.0 * inset).max(1.0),
+        )
+    }
+
+    fn x(self, semitone: i32) -> f32 {
+        let semitone = semitone.clamp(SEMITONE_MIN, SEMITONE_MAX);
+        let (left, width) = self.span();
+        left + width * (semitone - SEMITONE_MIN) as f32 / (SEMITONE_MAX - SEMITONE_MIN) as f32
+    }
+
+    fn semitone_at(self, x: f32) -> i32 {
+        if !x.is_finite() {
+            return 0;
+        }
+        let (left, width) = self.span();
+        let t = (x - left) / width * (SEMITONE_MAX - SEMITONE_MIN) as f32 + SEMITONE_MIN as f32;
+        t.round().clamp(SEMITONE_MIN as f32, SEMITONE_MAX as f32) as i32
+    }
+}
+
+/// Horizontal center of one semitone on the standard diagram.
+pub fn scale_x(neck: Rect, semitone: i32) -> f32 {
+    NeckScale::standard(neck).x(semitone)
+}
+
+/// Nearest semitone on the standard diagram, clamped to −12…+12.
+pub fn semitone_at(neck: Rect, x: f32) -> i32 {
+    NeckScale::standard(neck).semitone_at(x)
 }
 
 /// The 14px marker, with a 32px hit target so it meets the control size.
@@ -1062,34 +1093,38 @@ fn place_symbol(
     response
 }
 
-fn paint_neck(ui: &egui::Ui, neck: Rect, rows: &[LaidRow]) {
+fn paint_neck(ui: &egui::Ui, scale: NeckScale, strings: impl IntoIterator<Item = (f32, bool)>) {
     let painter = ui.painter();
     for semitone in SEMITONE_MIN..=SEMITONE_MAX {
-        let x = scale_x(neck, semitone);
         let (width, color) = if semitone == 0 {
-            (2.0_f32, FOCUS)
+            (2.0, FOCUS)
         } else {
-            (1.0_f32, LINE)
+            (1.0, LINE)
         };
-        painter.vline(x, neck.y_range(), Stroke::new(width, color));
+        painter.vline(
+            scale.x(semitone),
+            scale.rect.y_range(),
+            Stroke::new(width * scale.factor, color),
+        );
     }
-    for row in rows {
+    for (y, low) in strings {
+        let width = if low { 2.0 } else { 1.0 };
         painter.hline(
-            (neck.left() + SCALE_INSET)..=(neck.right() - SCALE_INSET),
-            row.y,
-            Stroke::new(if row.low { 2.0_f32 } else { 1.0_f32 }, MUTED),
+            scale.x(SEMITONE_MIN)..=scale.x(SEMITONE_MAX),
+            y,
+            Stroke::new(width * scale.factor, MUTED),
         );
     }
 }
 
-fn paint_labels(ui: &egui::Ui, neck: Rect, footer_y: f32) {
+fn paint_labels(ui: &egui::Ui, scale: NeckScale, footer_y: f32, font_size: f32) {
     let painter = ui.painter();
     for (semitone, label) in SCALE_LABELS {
         painter.text(
-            Pos2::new(scale_x(neck, semitone), footer_y),
+            Pos2::new(scale.x(semitone), footer_y),
             Align2::CENTER_CENTER,
             label,
-            FontId::proportional(COMPACT),
+            FontId::proportional(font_size),
             if semitone == 0 { FOCUS } else { MUTED },
         );
     }
@@ -1104,31 +1139,22 @@ fn lane_input(
     ui: &mut egui::Ui,
     panel: &TuningPanel<'_>,
     row: &LaidRow,
-    neck: Rect,
+    scale: NeckScale,
     lane: Rect,
 ) -> Option<Vec<TuningEvent>> {
     let stored = panel.rows.iter().find(|item| item.id == row.id);
     let current = stored.map(|item| item.shift).unwrap_or(0);
-    // The marker is painted at the stored shift. Repaint it here so a
-    // non-zero shift is not left on 0 by paint_neck.
+    // Paint the stored shift using the same scale as the frets and hit testing.
     if let Some(item) = stored {
         let painter = ui.painter();
         let radius = if panel.original_band {
-            4.0 * neck.height() / 76.0
+            4.0 * scale.factor
         } else {
             7.0
         };
-        painter.circle(
-            marker_center(neck, row.y, item.shift.clamp(SEMITONE_MIN, SEMITONE_MAX)),
-            radius,
-            AMBER,
-            Stroke::new(2.0_f32, INK),
-        );
-        painter.circle_stroke(
-            marker_center(neck, row.y, item.shift.clamp(SEMITONE_MIN, SEMITONE_MAX)),
-            radius + 1.0,
-            Stroke::new(1.0_f32, FOCUS),
-        );
+        let center = Pos2::new(scale.x(item.shift), row.y);
+        painter.circle(center, radius, AMBER, Stroke::new(2.0 * scale.factor, INK));
+        painter.circle_stroke(center, radius + 1.0, Stroke::new(1.0_f32, FOCUS));
     }
     let id = ui.id().with(("tuning-lane", row.id));
     let sense = if panel.interactive {
@@ -1177,7 +1203,7 @@ fn lane_input(
                 &mut events,
                 &mut drag,
                 row.id,
-                semitone_at(neck, pos.x),
+                scale.semitone_at(pos.x),
                 WidgetInput::Pointer,
             );
             ui.data_mut(|data| data.insert_temp(id, drag));
@@ -1197,7 +1223,7 @@ fn lane_input(
                 &mut events,
                 &mut drag,
                 row.id,
-                semitone_at(neck, pos.x),
+                scale.semitone_at(pos.x),
                 WidgetInput::Pointer,
             );
         }
@@ -1212,7 +1238,7 @@ fn lane_input(
             &mut events,
             &mut LaneDrag { last: current },
             row.id,
-            semitone_at(neck, pos.x),
+            scale.semitone_at(pos.x),
             input,
         );
     }
