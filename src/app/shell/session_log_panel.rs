@@ -243,7 +243,7 @@ impl SessionLogPanel {
                 Some(format!("Session log exported to {}", path.display()))
             }
             (Job::Export { .. }, Err(error)) => Some(session_log::export_error(error)),
-            (Job::OpenFolder { .. }, Ok(())) => None,
+            (Job::OpenFolder { .. }, Ok(())) => Some("Log folder opened.".into()),
             (Job::OpenFolder { .. }, Err(error)) => {
                 Some(format!("Could not open log folder: {error}"))
             }
@@ -268,4 +268,37 @@ pub(in crate::editor) fn open_folder_async(
             let _ = sender.send(session_log::open_folder(&folder));
         })?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_folder_failure_clears_pending_job_and_shows_error() {
+        let mut panel = SessionLogPanel::new();
+        let (sender, result) = mpsc::channel();
+        sender
+            .send(Err(io::Error::other(
+                "fake launcher returned exit status: 7",
+            )))
+            .unwrap();
+        panel.job = Some(Job::OpenFolder {
+            result,
+            invocation: ShellInvocation::new(
+                None,
+                session_log::Endpoint::Workbench,
+                ShellAction::OpenLogFolder,
+                ShellInput::Button,
+            ),
+        });
+
+        panel.poll(&egui::Context::default());
+
+        assert!(panel.job.is_none());
+        assert_eq!(
+            panel.message.as_deref(),
+            Some("Could not open log folder: fake launcher returned exit status: 7")
+        );
+    }
 }
