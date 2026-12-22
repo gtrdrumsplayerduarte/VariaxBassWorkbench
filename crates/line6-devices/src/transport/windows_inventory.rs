@@ -7,7 +7,7 @@ pub struct UsbObservation {
     pub product: u16,
 }
 
-fn classify_instance(instance: &str) -> Option<UsbObservation> {
+pub(super) fn classify_instance(instance: &str) -> Option<UsbObservation> {
     let upper = instance.to_ascii_uppercase();
     let rest = upper.strip_prefix("USB\\VID_0E41&PID_")?;
     let product = u16::from_str_radix(rest.get(..4)?, 16).ok()?;

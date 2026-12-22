@@ -5,7 +5,9 @@ use super::super::detection::MAC_DISCOVERY_INTERVAL;
 use super::super::tabs::{Connection, DeviceEvent};
 use super::*;
 use variax_workbench::attachment_key::PhysicalUsbEvent;
-use variax_workbench::session_log::{ConnectionOutcome, ConnectionRoute, ConnectionStage};
+use variax_workbench::session_log::{
+    ConnectionOutcome, ConnectionReason, ConnectionRoute, ConnectionStage,
+};
 use variax_workbench::ui::{chrome, theme};
 
 #[cfg(target_os = "macos")]
@@ -25,10 +27,6 @@ pub(in crate::editor) enum DetectConfirmation {
 
 impl Workbench {
     /// Consume native USB events in delivery order, before polling inventory.
-    #[cfg_attr(
-        not(all(test, feature = "usb")),
-        allow(dead_code, reason = "#561 wires native sources to this entry point")
-    )]
     pub(in crate::editor) fn physical_usb_event(
         &mut self,
         ctx: &egui::Context,
@@ -59,8 +57,38 @@ impl Workbench {
         }
     }
 
+    fn poll_physical_usb(&mut self, ctx: &egui::Context) {
+        while let Some(monitor) = &mut self.physical_usb {
+            match monitor.next_event() {
+                Ok(Some(event)) => self.physical_usb_event(ctx, event.into()),
+                Ok(None) => break,
+                Err(_) => {
+                    self.physical_usb = None;
+                    self.inventory_refresh
+                        .startup(self.session_log_panel.log())
+                        .connection_reason(
+                            ConnectionRoute::Unspecified,
+                            ConnectionStage::Presence,
+                            ConnectionOutcome::Interrupted,
+                            ConnectionReason::ListenerStopped,
+                        );
+                    if let Some(service) = &mut self.detection {
+                        service.physical_usb_stream_lost();
+                    }
+                    self.inventory_refresh.invalidate();
+                    self.next_detection = Instant::now();
+                    break;
+                }
+            }
+        }
+    }
+
     pub(super) fn poll_detection(&mut self, ctx: &egui::Context) {
-        if self.has_prompt() || self.permit_close {
+        if self.permit_close {
+            return;
+        }
+        self.poll_physical_usb(ctx);
+        if self.has_prompt() {
             return;
         }
         if self.detection.is_none() {

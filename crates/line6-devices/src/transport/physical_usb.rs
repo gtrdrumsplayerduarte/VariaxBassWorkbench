@@ -14,10 +14,7 @@ mod macos;
 #[cfg(any(test, all(windows, not(feature = "test-support"))))]
 mod windows;
 
-#[cfg(any(
-    test,
-    all(any(target_os = "linux", windows), not(feature = "test-support"))
-))]
+#[cfg(any(test, all(target_os = "linux", not(feature = "test-support"))))]
 const LINE6_VENDOR: u16 = 0x0e41;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,9 +26,9 @@ pub enum Change {
 /// Native attachment identifier. A re-enumeration can receive a new identifier.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Attachment {
-    LinuxDevpath(String),
+    LinuxDevice { path: String, address: Option<u8> },
     MacRegistryId(u64),
-    WindowsInterface(String),
+    WindowsInstance(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -77,6 +74,19 @@ impl Monitor {
             io::ErrorKind::Unsupported,
             "USB notifications unavailable",
         ))
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn fixture(events: impl IntoIterator<Item = io::Result<PhysicalUsbEvent>>) -> Self {
+        struct Fixture(std::vec::IntoIter<io::Result<PhysicalUsbEvent>>);
+        impl EventSource for Fixture {
+            fn next_event(&mut self) -> io::Result<Option<PhysicalUsbEvent>> {
+                self.0.next().transpose()
+            }
+        }
+        Self {
+            source: Box::new(Fixture(events.into_iter().collect::<Vec<_>>().into_iter())),
+        }
     }
 
     /// Returns the oldest pending event, or None when the queue is empty.

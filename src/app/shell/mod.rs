@@ -116,6 +116,16 @@ impl Workbench {
             style.spacing.button_padding = egui::vec2(12.0, 7.0);
             style.spacing.interact_size = egui::vec2(40.0, 18.0);
         });
+        let detection = DetectionService::platform();
+        let physical_usb = detection.as_ref().and_then(|_| {
+            use line6_devices::transport::physical_usb::Monitor;
+            use variax_workbench::hardware_gates::{Gate, run_if_unlocked};
+
+            run_if_unlocked(Gate::OsDiscovery, || {
+                Monitor::subscribe().map_err(|error| error.to_string())
+            })
+            .ok()
+        });
         Self {
             #[cfg(not(test))]
             dialogs: Box::new(NativeDialogs),
@@ -184,7 +194,8 @@ impl Workbench {
             connections: connections::Connections::default(),
             startup_connection: false,
             connection_inventory: ConnectionInventory::default(),
-            detection: DetectionService::platform(),
+            detection,
+            physical_usb,
             detect_confirmation: None,
             inventory_refresh: Default::default(),
             next_detection: Instant::now(),
