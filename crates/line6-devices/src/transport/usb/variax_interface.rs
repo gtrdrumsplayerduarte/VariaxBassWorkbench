@@ -15,9 +15,7 @@ pub(super) const SPEC: InterfaceSpec = InterfaceSpec {
     altsetting: 1,
     endpoint_out: 0x01,
     endpoint_in: 0x82,
-    // OUR TESTS ONLY: 64-byte packets, as the Variax 500 Lab (pyusb) that
-    // sends 0x43 without freezing the guitar. Upstream uses 32.
-    packet: 64,
+    packet: 32,
     chunk_gap: Duration::ZERO,
     // This is the existing Variax request vocabulary. RouteClass identifies
     // the physical connection and determines whether it needs a PODxt relay.
