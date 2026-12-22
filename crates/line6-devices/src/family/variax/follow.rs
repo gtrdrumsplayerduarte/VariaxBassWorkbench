@@ -306,7 +306,8 @@ fn verify_follow_link<L: Link>(
             return Err(error.into());
         }
     };
-    if identity.member != 4 || identity.version != *b"0310" {
+    // OUR TESTS ONLY: the same check as every other path (admits the 500).
+    if super::procedures::check_identity(&identity).is_err() {
         event
             .reply(Reply::Identity)
             .reason(Reason::UnsupportedIdentity)
@@ -507,10 +508,7 @@ pub fn check_follow_presence<L: Link>(
                     if let Event::Sysex(bytes) = &event
                         && let Some(identity) = crate::identity::Identity::parse(bytes)
                     {
-                        verified |= identity.is_line6()
-                            && identity.family == super::IDENTITY_FAMILY
-                            && identity.member == 4
-                            && identity.version == *b"0310";
+                        verified |= super::procedures::check_identity(&identity).is_ok();
                     } else if !publish_follow_event(
                         session,
                         &event,
