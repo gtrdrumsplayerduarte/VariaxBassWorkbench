@@ -88,6 +88,35 @@ impl VariaxEditor {
                             {
                                 use super::device_sync::Action;
 
+                                let write = ui
+                                    .add_enabled(
+                                        self.sync_ready(Action::WriteSelected),
+                                        egui::Button::new("Write to device…"),
+                                    )
+                                    .on_disabled_hover_text(
+                                        "A verified guitar is required to write this position.",
+                                    );
+                                #[cfg(test)]
+                                self.slot_file_buttons.insert("write-model", write.rect);
+                                if let Some(input) =
+                                    variax_workbench::ui::interaction::button_input(&write)
+                                {
+                                    let trace = diagnostics::action(
+                                        EditorAction::SlotCommand {
+                                            command: Command::WriteToDevice,
+                                            position: position.into(),
+                                            previous: Some(position.into()),
+                                            input,
+                                        },
+                                        Disposition::Accepted,
+                                    );
+                                    self.confirm_position_action(
+                                        Action::WriteSelected,
+                                        position,
+                                        trace,
+                                    );
+                                    ui.close();
+                                }
                                 let action = Action::ReadUnmodified;
                                 let revert = ui.add_enabled(
                                     self.sync_ready(action),
@@ -513,7 +542,10 @@ mod tests {
         };
         frame(ctx, app, vec![]);
         frame(ctx, app, vec![]);
-        if matches!(id, "save-model" | "replace-slot" | "revert-model") {
+        if matches!(
+            id,
+            "save-model" | "replace-slot" | "write-model" | "revert-model"
+        ) {
             click(
                 app,
                 app.variax().slot_file_buttons["slot-transfers"].center(),
@@ -563,6 +595,114 @@ mod tests {
         assert_eq!(editor.document.as_ref().unwrap().as_bytes(), saved);
         editor.redo();
         assert_eq!(editor.document.as_ref().unwrap().as_bytes(), edited);
+    }
+
+    #[cfg(feature = "usb")]
+    #[test]
+    fn variax_500_write_and_read_back_start_from_model_actions_after_confirmation() {
+        use super::super::{
+            LibraryOrigin, device_sync::Action, device_sync::Report, refresh::tests::verified_tab,
+        };
+        use crate::editor::{detection::DeviceSupport, tabs::FamilyTab};
+        use line6_devices::session::RouteClass;
+        use std::time::{Duration, Instant, SystemTime};
+        use variax_workbench::{
+            firmware_notice::FirmwareNotice, variax_device_sync::Variax500Paths,
+        };
+
+        let (ctx, mut app) = app();
+        let mut tab = verified_tab();
+        let mut reply = variax_workbench::identity_stage::guitar_reply();
+        reply[10] = 0;
+        let identity = line6_devices::identity::Identity::parse(&reply).unwrap();
+        tab.device.support =
+            DeviceSupport::UnverifiedGuitarFirmware(FirmwareNotice::variax(&identity).unwrap());
+        // The standalone interface has no PODxt Live companion.
+        tab.device.variax_companion = None;
+        tab.device.key.attachment.standalone_variax = true;
+        tab.device.key.attachment.routes.variax = RouteClass::WindowsVariaxUsbInterface;
+
+        let preferences = tempfile::tempdir().unwrap();
+        let connect = |app: &mut Workbench| {
+            let editor = app.variax_mut();
+            editor.preferences_path = Some(preferences.path().join("editor-preferences.txt"));
+            editor.observe_device(Some(&tab));
+            editor
+                .adopt_startup_library(
+                    BundleFile::new_default_bundle().unwrap(),
+                    LibraryOrigin::AttachedDownload(SystemTime::UNIX_EPOCH, tab.device.key.clone()),
+                )
+                .unwrap();
+            editor.document.as_mut().unwrap().select(11, 4).unwrap();
+            editor.change(|model| model.rename("Test model"));
+        };
+        let paths = |open| Variax500Paths {
+            write: open,
+            sync: false,
+            bank_names: false,
+        };
+
+        // Every closed path keeps both actions disabled.
+        paths(false).with(|| {
+            connect(&mut app);
+            for action in [Action::WriteSelected, Action::ReadUnmodified, Action::Sync] {
+                assert!(!app.variax().sync_ready(action), "{action:?}");
+            }
+        });
+
+        paths(true).with(|| {
+            connect(&mut app);
+            assert!(!app.variax().sync_ready(Action::Sync));
+            app.variax_mut().use_sync_fixture(|action, batch, _| {
+                assert!(batch.banks.is_empty());
+                let [target] = batch.models else {
+                    panic!("one confirmed position");
+                };
+                assert_eq!((target.position.bank(), target.position.slot()), (11, 4));
+                let mut model = target.model.clone();
+                if action == Action::ReadUnmodified {
+                    model.rename("Read back").unwrap();
+                }
+                Report {
+                    verified: vec![(11, 4, model)],
+                    ..Default::default()
+                }
+            });
+
+            // Cancelling the overwrite prompt starts nothing.
+            click_slot_action(&ctx, &mut app, "write-model");
+            assert!(app.variax().device_sync.prompting());
+            assert!(!app.variax().device_sync.busy());
+            crate::editor::tests::prompt_frame(
+                &ctx,
+                &mut app,
+                vec![egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(!app.variax().device_sync.prompting());
+            assert_eq!(app.variax().modified_guitar_positions(), [(11, 4)]);
+
+            for (command, name) in [("write-model", "Test model"), ("revert-model", "Read back")] {
+                click_slot_action(&ctx, &mut app, command);
+                assert!(app.variax().device_sync.prompting(), "{command}");
+                click_slot_action(&ctx, &mut app, "sync-confirm");
+                let deadline = Instant::now() + Duration::from_secs(2);
+                while app.variax().device_sync.busy() {
+                    assert!(Instant::now() < deadline);
+                    app.variax_mut().poll_device_sync(&ctx);
+                    std::thread::yield_now();
+                }
+                let editor = app.variax();
+                assert!(editor.error.is_none(), "{command}: {:?}", editor.error);
+                assert_eq!(editor.modified_guitar_positions(), [], "{command}");
+                assert_eq!(editor.document.as_ref().unwrap().preset().name(), name);
+            }
+        });
     }
 
     #[test]

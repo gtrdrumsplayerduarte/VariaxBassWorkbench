@@ -1,4 +1,7 @@
-use super::{Action, Batch, Report, Target, bank_name_store_refusal, model_from_metadata};
+use super::{
+    Action, Batch, Report, Target, bank_name_store_refusal, electric_model_from_metadata,
+    electric_product,
+};
 use crate::{
     hardware_gates::{Gate, is_locked, run_if_unlocked},
     preset::PresetFile,
@@ -50,13 +53,13 @@ impl GatePolicy for Action {
     }
 }
 
-pub fn decode_model(image: &Image) -> Result<PresetFile, String> {
+pub fn decode_model(image: &Image, product_id: u32) -> Result<PresetFile, String> {
     let metadata = crate::PresetMetadata::from_bytes(
         image[procedures::METADATA]
             .try_into()
             .expect("bounded metadata"),
     )?;
-    PresetFile::from_metadata(&metadata, 0x0007_0004, 0x0310_0000)
+    PresetFile::from_metadata(&metadata, product_id, 0x0310_0000)
 }
 
 // Switch path: Variax post-task playback after Write or Sync
@@ -225,6 +228,7 @@ fn sync_batch<L: Link>(
     } else {
         write::editor_patch_block
     };
+    let product_id = electric_product(session.variax_500_identified());
     let stopped = Cell::new(false);
     let current_processed = Cell::new(false);
     let result = patch_block(
@@ -302,7 +306,7 @@ fn sync_batch<L: Link>(
                         let metadata =
                             procedures::read_editor_patch(session, Some(target.position), || false)
                                 .map_err(|error| format!("{label}: {error}"))?;
-                        let model = model_from_metadata(metadata.clone())
+                        let model = electric_model_from_metadata(metadata.clone(), product_id)
                             .map_err(|error| format!("{label}: {error}"))?;
                         (model, metadata)
                     };
@@ -396,7 +400,9 @@ pub fn read_restore_images(
     positions: impl Iterator<Item = Preset>,
     check_cancel: impl Fn() -> Result<(), String>,
 ) -> Result<Vec<Image>, String> {
-    if backup.identity.product_id != 0x0007_0004 || backup.identity.firmware != "3.10" {
+    if !matches!(backup.identity.product_id, 0x0007_0000 | 0x0007_0004)
+        || backup.identity.firmware != "3.10"
+    {
         return Err(
             "The supplied Sync baseline must identify the supported Variax on firmware 3.10."
                 .into(),

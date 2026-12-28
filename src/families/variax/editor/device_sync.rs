@@ -16,7 +16,9 @@ use variax_workbench::ui::interaction::button_input;
 #[cfg(any(test, target_os = "linux", target_os = "macos", target_os = "windows"))]
 use variax_workbench::variax_device_sync::TaskPlayback;
 pub(super) use variax_workbench::variax_device_sync::{Action, Report};
-use variax_workbench::variax_device_sync::{BankTarget, Batch, Target, bank_name_store_refusal};
+use variax_workbench::variax_device_sync::{
+    BankTarget, Batch, Rows, Target, bank_name_store_refusal,
+};
 #[cfg(not(any(test, target_os = "linux", target_os = "macos", target_os = "windows")))]
 pub(super) struct TaskPlayback;
 
@@ -52,7 +54,7 @@ struct Worker {
 }
 
 #[cfg(test)]
-type SyncFixture = fn(Action, Batch<'_>, &AtomicBool) -> Report;
+pub(super) type SyncFixture = fn(Action, Batch<'_>, &AtomicBool) -> Report;
 
 #[derive(Default)]
 pub(super) struct DeviceSync {
@@ -255,6 +257,11 @@ pub(super) fn execute(
 
 impl VariaxEditor {
     #[cfg(test)]
+    pub(super) fn use_sync_fixture(&mut self, fixture: SyncFixture) {
+        self.device_sync.fixture = Some(fixture);
+    }
+
+    #[cfg(test)]
     pub(super) fn modified_guitar_positions(&self) -> Vec<Position> {
         self.modified_guitar_rows()
             .into_iter()
@@ -294,10 +301,16 @@ impl VariaxEditor {
     }
 
     pub(super) fn sync_ready(&self, action: Action) -> bool {
-        self.sync_ready_for(action, false)
+        self.sync_ready_for(
+            action,
+            Rows {
+                models: true,
+                banks: false,
+            },
+        )
     }
 
-    fn sync_ready_for(&self, action: Action, bank_names_only: bool) -> bool {
+    fn sync_ready_for(&self, action: Action, rows: Rows) -> bool {
         self.has_current_guitar_library()
             && self.sync_permitted(action)
             && self
@@ -305,12 +318,7 @@ impl VariaxEditor {
                 .attachment
                 .as_ref()
                 .is_some_and(|attachment| {
-                    let admits_500 = if bank_names_only && action != Action::Sync {
-                        action.permits_500_bank_names()
-                    } else {
-                        action.permits_500()
-                    };
-                    if attachment.variax_500 && !admits_500 {
+                    if attachment.variax_500 && !action.permits_500_rows(rows) {
                         return false;
                     }
                     match attachment.route_class().capabilities().library_sync {
@@ -425,22 +433,13 @@ impl VariaxEditor {
     }
 
     fn sync_rows_ready(&self, action: Action, rows: &[Row]) -> bool {
-        let bank_names_only = rows.iter().all(|row| matches!(row, Row::Bank(_)));
+        let kinds = Rows {
+            models: rows.iter().any(|row| matches!(row, Row::Model(_))),
+            banks: rows.iter().any(|row| matches!(row, Row::Bank(_))),
+        };
         !rows.is_empty()
-            && self.sync_ready_for(action, bank_names_only)
-            && self
-                .device_sync
-                .attachment
-                .as_ref()
-                .is_none_or(|attachment| {
-                    !attachment.variax_500
-                        || action == Action::Sync
-                        || bank_names_only
-                        || matches!(rows, [Row::Model(_)])
-                })
-            && !(action.writes()
-                && bank_name_store_refusal().is_some()
-                && rows.iter().any(|row| matches!(row, Row::Bank(_))))
+            && self.sync_ready_for(action, kinds)
+            && !(action.writes() && bank_name_store_refusal().is_some() && kinds.banks)
     }
 
     pub(super) fn bank_sync_actions(&mut self, ui: &mut egui::Ui, available: bool) {

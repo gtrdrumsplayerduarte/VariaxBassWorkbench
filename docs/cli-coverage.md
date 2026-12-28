@@ -1577,7 +1577,12 @@ Linux USB route through a PODxt Live. Their typed action entries also apply
 to macOS with USB support. On macOS, all four commands support PODxt Live
 VDI and the standalone Variax USB Interface. On Windows, the same four
 typed entries cover the standalone Variax USB Interface through WinUSB.
-These paths are untested on hardware. [#669](https://github.com/guirossibrum/VariaxWorkbench/issues/669) · [#670](https://github.com/guirossibrum/VariaxWorkbench/issues/670)
+A Variax 500/700 uses the same four entries when its
+[local switches](switch-state.md) are open; Read unmodified and Revert follow
+the Write to device and Sync switches. In the app, Write to device and Revert
+are in **Model actions** and in the slot menu.
+One Variax 500 Write to device passed on hardware; the other paths are
+untested on hardware. [#669](https://github.com/guirossibrum/VariaxWorkbench/issues/669) · [#670](https://github.com/guirossibrum/VariaxWorkbench/issues/670)
 
 The same typed command entries cover Windows VDI through the
 [WinUSB route switches](switch-state.md). Offline transcripts cover device

@@ -8,16 +8,16 @@ use super::{
     live_edit::{EditBaseline, EditBufferDevice, ProgramSend, submit_event},
 };
 use line6_devices::family::variax::{Preset, procedures::Image};
-#[cfg(any(target_os = "linux", windows, test))]
-use line6_devices::session::Session;
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(test)]
 use variax_workbench::variax_device_sync::{Report, Target, sync_on};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 use {
     line6_devices::family::variax::procedures,
-    variax_workbench::variax_device_sync::model_from_metadata,
+    variax_workbench::variax_device_sync::{electric_model_from_metadata, electric_product},
 };
+#[cfg(any(target_os = "linux", windows, test))]
+use {line6_devices::session::Session, variax_workbench::variax_device_sync::Rows};
 
 #[cfg(test)]
 fn get_on<L: line6_devices::session::Link>(
@@ -25,7 +25,7 @@ fn get_on<L: line6_devices::session::Link>(
     cancel: &AtomicBool,
 ) -> Result<PresetFile, String> {
     let metadata = procedures::read_editor_buffer(session, || cancel.load(Ordering::Relaxed))?;
-    model_from_metadata(metadata)
+    electric_model_from_metadata(metadata, electric_product(session.variax_500_identified()))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
@@ -178,7 +178,11 @@ impl EditBufferDevice for EditorDevice {
                 if !session.link.route_class().working_buffer_read() {
                     return Err(procedures::WORKING_BUFFER_READ_UNAVAILABLE.into());
                 }
-                model_from_metadata(procedures::read_editor_patch(session, None, stopping)?)
+                let metadata = procedures::read_editor_patch(session, None, stopping)?;
+                electric_model_from_metadata(
+                    metadata,
+                    electric_product(session.variax_500_identified()),
+                )
             },
         )
     }
@@ -209,7 +213,7 @@ fn read_winusb_buffer(attachment: &Attachment, cancel: &AtomicBool) -> Result<Pr
         session.log_packets = false;
         let result = procedures::identify(&mut session)
             .and_then(|_| procedures::read_editor_buffer(&mut session, stopping))
-            .and_then(model_from_metadata);
+            .and_then(variax_workbench::variax_device_sync::model_from_metadata);
         let release_start = Instant::now();
         let release = session.link.finish();
         log.checked_release(release.is_ok(), release_start.elapsed());
@@ -230,7 +234,7 @@ fn run_scoped_sync_session<L: line6_devices::session::Link, T>(
     cancel: &AtomicBool,
     policy: variax_workbench::variax_device_sync::Action,
     variax_500: bool,
-    bank_names_only: bool,
+    rows: Rows,
     execute: impl FnOnce(&mut Session<'_, L>) -> Result<T, String>,
     finish: impl FnOnce(L) -> Result<(), String>,
 ) -> Result<T, String> {
@@ -240,7 +244,7 @@ fn run_scoped_sync_session<L: line6_devices::session::Link, T>(
     let result = check_cancel(cancel)
         .and_then(|()| {
             procedures::identify_checked(&mut session, |identity| {
-                policy.check_identity(identity, Some(variax_500), bank_names_only)
+                policy.check_identity(identity, Some(variax_500), rows)
             })
         })
         .and_then(|_| check_cancel(cancel))
@@ -280,11 +284,11 @@ mod scoped {
         attachment: &Attachment,
         cancel: &AtomicBool,
         policy: Action,
-        bank_names_only: bool,
+        rows: Rows,
         execute: impl FnOnce(&mut Session<'_, UsbInterfaceLink<&DeviceLock>>) -> Result<T, String>,
     ) -> Result<T, String> {
         let rig = lock(cancel, policy)?;
-        session_on(&rig, attachment, cancel, policy, bank_names_only, execute)
+        session_on(&rig, attachment, cancel, policy, rows, execute)
     }
 
     fn session_on<T>(
@@ -292,7 +296,7 @@ mod scoped {
         attachment: &Attachment,
         cancel: &AtomicBool,
         policy: Action,
-        bank_names_only: bool,
+        rows: Rows,
         execute: impl FnOnce(&mut Session<'_, UsbInterfaceLink<&DeviceLock>>) -> Result<T, String>,
     ) -> Result<T, String> {
         check_cancel(cancel)?;
@@ -302,7 +306,7 @@ mod scoped {
             cancel,
             policy,
             attachment.variax_500,
-            bank_names_only,
+            rows,
             execute,
             |mut link| link.finish(),
         )
@@ -321,8 +325,8 @@ mod scoped {
         let result = (|| {
             let images =
                 prepare_editor_stores(action, preferences, &batch, || check_cancel(cancel))?;
-            let bank_names_only = batch.models.is_empty() && !batch.banks.is_empty();
-            session(attachment, cancel, action, bank_names_only, |session| {
+            let rows = Rows::of(batch.models, batch.banks);
+            session(attachment, cancel, action, rows, |session| {
                 report = sync_with_playback(
                     session,
                     Batch {

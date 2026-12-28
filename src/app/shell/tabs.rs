@@ -514,9 +514,9 @@ impl DeviceTab {
                     format!("Checking connection · last verified firmware {firmware}")
                 }
                 DeviceSupport::UnverifiedGuitarFirmware(notice)
-                    if notice.variax_500_live_edit_allowed() =>
+                    if let Some(access) = notice.variax_500_editor_access() =>
                 {
-                    "Variax 500/700 · working-buffer live editing".into()
+                    format!("Variax 500/700 · {access}")
                 }
                 DeviceSupport::UnverifiedGuitarFirmware(notice) if notice.read_only_profile() => {
                     "Variax 500 · read-only device access".into()
@@ -584,10 +584,12 @@ impl TabEntry {
                 {
                     format!("{name} · checking")
                 }
-                Connection::Present if device.guitar_firmware_notice().is_some() => {
-                    format!("{name} · offline only")
-                }
-                Connection::Present => name.into(),
+                Connection::Present => match device.guitar_firmware_notice() {
+                    Some(notice) if notice.variax_500_editor_connected() => name.into(),
+                    Some(notice) if notice.read_only_profile() => format!("{name} · read-only"),
+                    Some(_) => format!("{name} · offline only"),
+                    None => name.into(),
+                },
                 Connection::Uncertain => format!("{name} · presence unknown"),
                 Connection::Disconnected => format!("{name} · disconnected"),
             };

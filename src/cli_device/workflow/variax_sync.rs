@@ -47,6 +47,8 @@ pub(super) struct Prepared {
     pub(super) stores: Option<Vec<Image>>,
     banks: Vec<BankTarget>,
     playback: Option<TaskPlayback>,
+    /// The file product of an explicitly supplied Sync baseline.
+    pub(super) baseline_product: Option<u32>,
 }
 
 fn position(preset: Preset) -> (usize, usize) {
@@ -90,10 +92,12 @@ impl Prepared {
                 .zip(&restore_images)
                 .map(|(&preset, image)| {
                     let (bank, slot) = position(preset);
-                    Ok((bank, slot, sync::decode_model(image)?))
+                    let model = sync::decode_model(image, backup.identity.product_id)?;
+                    Ok((bank, slot, model))
                 })
                 .collect::<Result<Vec<_>, String>>()?;
             prepared.document.accept_guitar_models(&baselines, false)?;
+            prepared.baseline_product = Some(backup.identity.product_id);
 
             prepared.targets.retain(|target| {
                 let (bank, slot) = position(target.position);
@@ -192,6 +196,7 @@ impl Prepared {
             banks: selected_banks,
             stores: None,
             playback: None,
+            baseline_product: None,
         })
     }
 }
@@ -257,29 +262,29 @@ pub(super) fn run_prepared<B: Backend>(
                 return Err(Failure::cancelled());
             }
             let identified = identified.map_err(incomplete)?;
-            let single_preset = request.action == sync::Action::WriteSelected
-                && prepared.targets.len() == 1
-                && prepared.banks.is_empty();
             let mut evidence = Evidence::from_identity(&identified.identity, Family::Variax);
-            let bank_names_only = prepared.targets.is_empty() && !prepared.banks.is_empty();
-            let check = if single_preset || bank_names_only || request.action == sync::Action::Sync
-            {
-                let result =
-                    request
-                        .action
-                        .check_identity(&identified.identity, None, bank_names_only);
-                if result.is_ok() {
-                    evidence.notice = None;
-                }
-                result
-            } else {
-                procedures::check_identity(&identified.identity)
-            };
+            let check = request.action.check_identity(
+                &identified.identity,
+                None,
+                sync::Rows::of(&prepared.targets, &prepared.banks),
+            );
+            if check.is_ok() {
+                evidence.notice = None;
+            }
             publish_identity(&mut row, evidence, None)?;
             check.map_err(|detail| Failure {
                 state: State::Unverified,
                 detail,
             })?;
+            let product_id = sync::electric_product(session.variax_500_identified());
+            if prepared
+                .baseline_product
+                .is_some_and(|baseline| baseline != product_id)
+            {
+                return Err(Failure::refused(
+                    "The supplied Sync baseline was read from another Variax model.",
+                ));
+            }
             sync_report = sync::sync_with_playback(
                 &mut session,
                 Batch {
