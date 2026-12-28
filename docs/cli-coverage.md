@@ -770,12 +770,12 @@ The owner approved these nine desktop rows on 2026-11-29.
 
 ### Variax Bass reads
 
-The Home device view and the CLI share the active-buffer, single-slot and
-48-slot capture actions. Each CLI action takes a fresh JSON output path and
+The Device connections screen, Home and the CLI share the active-buffer,
+single-slot and 48-slot capture actions. Each CLI action takes a fresh JSON output path and
 `--yes`. The single-slot action also takes a hexadecimal index from `40`
 through `6F`. Use `--unit ID` to resolve several attachments.
 
-| Home action | CLI command |
+| Device connections and Home action | CLI command |
 | --- | --- |
 | Read active buffer | `device bass-read-current NEW_FILE --yes` |
 | Read one slot | `device bass-read-slot HEX_SLOT NEW_FILE --yes` |

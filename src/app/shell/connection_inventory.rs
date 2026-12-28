@@ -10,6 +10,8 @@ use std::{
     num::NonZeroU32,
     time::Instant,
 };
+use variax_workbench::attachment_key::AttachmentKey;
+use variax_workbench::firmware_notice::FirmwareNotice;
 use variax_workbench::session_log::{
     ConnectionOutcome, ConnectionReason, ConnectionRoute, ConnectionStage, Operation,
     RouteResource, RouteUse,
@@ -1051,6 +1053,15 @@ impl ConnectionInventory {
         })
     }
 
+    /// Connection cards that currently show a Variax Bass.
+    pub(super) fn bass_rows(&self) -> impl Iterator<Item = (Attachment, &AttachmentKey)> {
+        self.rows.values().filter_map(|row| {
+            let key = row.current.as_ref()?;
+            bass_notice(self.devices.get(key)?)?;
+            Some((row.attachment, &key.attachment))
+        })
+    }
+
     pub(super) fn devices(&self) -> impl Iterator<Item = &DetectedDevice> {
         self.devices.values()
     }
@@ -1238,15 +1249,19 @@ impl ConnectionInventory {
     }
 }
 
-pub(super) fn device_name(device: &DetectedDevice) -> &'static str {
-    if let DeviceSupport::UnverifiedGuitarFirmware(notice) = device.support {
-        let (family, member, _) = notice.identity_details();
-        if device.key.family_id == "variax"
-            && family == 7
-            && line6_devices::family::variax::bass::block_words(member).is_some()
-        {
-            return line6_devices::family::variax::member_name(member);
+/// The notice of a connected Variax Bass 700 or 705.
+pub(super) fn bass_notice(device: &DetectedDevice) -> Option<FirmwareNotice> {
+    match device.support {
+        DeviceSupport::UnverifiedGuitarFirmware(notice) => {
+            (device.key.family_id == "variax" && notice.bass_model().is_some()).then_some(notice)
         }
+        _ => None,
+    }
+}
+
+pub(super) fn device_name(device: &DetectedDevice) -> &'static str {
+    if let Some(model) = bass_notice(device).and_then(FirmwareNotice::bass_model) {
+        return model;
     }
     if matches!(device.support, DeviceSupport::UnverifiedGuitarFirmware(notice) if notice.read_only_profile())
     {
@@ -1288,7 +1303,7 @@ fn verification(device: &DetectedDevice) -> Option<Verification> {
         {
             Verification::Verified
         }
-        DeviceSupport::UnverifiedGuitarFirmware(notice) if notice.read_only_profile() => {
+        DeviceSupport::UnverifiedGuitarFirmware(notice) if notice.recognized_read_only() => {
             Verification::ReadOnly(notice.message())
         }
         DeviceSupport::UnverifiedGuitarFirmware(notice) => {

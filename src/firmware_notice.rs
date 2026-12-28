@@ -1,8 +1,17 @@
 //! Display-only assessment of identities already read by an approved operation.
 
-use crate::identity_stage::{BRIDGE_VERSION, GUITAR_VERSION};
+use crate::{
+    cli_device::bass,
+    identity_stage::{BRIDGE_VERSION, GUITAR_VERSION},
+};
 use line6_devices::{
-    family::{podxt, variax},
+    family::{
+        podxt,
+        variax::{
+            self,
+            bass::{BassSlot, MEMBER_BASS_705, Read},
+        },
+    },
     identity::Identity,
 };
 
@@ -21,6 +30,8 @@ pub struct FirmwareNotice {
     member: u16,
     /// Admitted to identity, current preset read and library backup only.
     read_only_profile: bool,
+    /// A Line 6 Variax Bass 700 or 705 whose model blocks can be read.
+    bass: bool,
 }
 
 impl FirmwareNotice {
@@ -38,6 +49,9 @@ impl FirmwareNotice {
                     read_only_profile,
                 )
                 .is_ok(),
+                bass: identity.is_line6()
+                    && identity.family == variax::IDENTITY_FAMILY
+                    && variax::bass::block_words(identity.member).is_some(),
                 ..Self::new(
                     Device::Variax,
                     identity,
@@ -83,7 +97,24 @@ impl FirmwareNotice {
             family: identity.family,
             member: identity.member,
             read_only_profile: false,
+            bass: false,
         }
+    }
+
+    /// The model name of a recognized Variax Bass 700 or 705.
+    pub fn bass_model(self) -> Option<&'static str> {
+        self.bass.then(|| variax::member_name(self.member))
+    }
+
+    /// A recognized Variax Bass with at least one read path open in this
+    /// build. This never admits an edit, send, store or library action.
+    pub fn bass_reads_available(self) -> bool {
+        self.bass && bass::any_available()
+    }
+
+    /// The connection is recognized and limited to its approved reads.
+    pub fn recognized_read_only(self) -> bool {
+        self.read_only_profile || self.bass_reads_available()
     }
 
     /// The notice belongs to the Variax 500 read-only test profile.
@@ -155,6 +186,9 @@ impl FirmwareNotice {
                 "Variax 500 firmware {firmware} recognized with the read-only profile. Use Device Check for identity, current preset read and library backup. CLI commands: variax-workbench device status variax, device read-current variax and device backup variax --full. Edits, sends and stores stay unavailable for this guitar."
             );
         }
+        if self.bass_reads_available() {
+            return self.bass_message();
+        }
         let (model, verified) = match self.device {
             Device::Podxt => ("PODxt Live", BRIDGE_VERSION),
             Device::Variax => ("Variax 300/600", GUITAR_VERSION),
@@ -175,6 +209,33 @@ impl FirmwareNotice {
             " Variax Workbench has only been verified with {model} firmware {verified}. You can open, edit and save files on this computer. Device actions are unavailable for this connection. In Workbench, open Help → Help → Diagnostics… → Export session log… and share the exported file."
         ));
         text
+    }
+
+    fn bass_message(self) -> String {
+        let model = variax::member_name(self.member);
+        let firmware = self
+            .reported_version()
+            .map_or_else(String::new, |version| format!(" firmware {version}"));
+        let commands: Vec<_> = [
+            (Read::Current, "device bass-read-current"),
+            (
+                Read::Slot(BassSlot::all_stored().next().expect("stored bass slot")),
+                "device bass-read-slot",
+            ),
+            (Read::AllSlots, "device bass-read-all"),
+        ]
+        .into_iter()
+        .filter_map(|(read, command)| bass::available(read).then_some(command))
+        .collect();
+        let tested = if self.member == MEMBER_BASS_705 && self.reported == Some((2, 1)) {
+            ""
+        } else {
+            " These reads have only been tested on a Variax Bass 705 with firmware 2.01."
+        };
+        format!(
+            "{model}{firmware} recognized with read-only access. Use the read buttons in Device connections or on Home.{tested} CLI commands: variax-workbench {}. Edits, sends and stores stay unavailable for this bass.",
+            commands.join(", ")
+        )
     }
 }
 
@@ -234,6 +295,45 @@ mod tests {
                 .message()
                 .contains("Help → Help → Diagnostics… → Export session log…")
         );
+    }
+
+    #[test]
+    fn a_recognized_bass_names_its_reads_and_stays_out_of_the_guitar_profile() {
+        for (member, version, model) in [
+            (6, b"0201", "Variax Bass 705 firmware 2.01"),
+            (6, b"0200", "Variax Bass 705 firmware 2.00"),
+            (2, b"0201", "Variax Bass firmware 2.01"),
+        ] {
+            let bass = identity(member, version);
+            let notice = FirmwareNotice::variax(&bass).unwrap();
+            assert!(notice.bass_reads_available());
+            assert!(notice.recognized_read_only());
+            assert!(!notice.read_only_profile());
+            assert!(!notice.variax_500_live_edit_allowed());
+            assert!(!notice.variax_500_editor_library_allowed());
+            assert!(!notice.variax_500_string_volume_allowed());
+            // The guitar read, backup and store admission still refuses it.
+            assert_eq!(FirmwareNotice::variax_read(&bass), Some(notice));
+            let message = notice.message();
+            assert!(message.starts_with(&format!("{model} recognized with read-only access.")));
+            for command in ["bass-read-current", "bass-read-slot", "bass-read-all"] {
+                assert!(message.contains(command), "{message}");
+            }
+            assert!(message.contains("Edits, sends and stores stay unavailable"));
+            assert!(!message.contains("Device actions are unavailable"));
+            assert_eq!(
+                message.contains("only been tested on"),
+                (member, version) != (6, b"0201")
+            );
+        }
+        let mut wrong_maker = identity(6, b"0201");
+        wrong_maker.manufacturer = [0, 0, 0];
+        for other in [wrong_maker, identity(1, b"0201"), identity(5, b"0201")] {
+            let notice = FirmwareNotice::variax(&other).unwrap();
+            assert_eq!(notice.bass_model(), None, "{other:?}");
+            assert!(!notice.recognized_read_only(), "{other:?}");
+            assert!(notice.message().contains("Device actions are unavailable"));
+        }
     }
 
     #[test]

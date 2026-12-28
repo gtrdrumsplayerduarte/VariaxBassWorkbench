@@ -521,6 +521,14 @@ impl DeviceTab {
                 DeviceSupport::UnverifiedGuitarFirmware(notice) if notice.read_only_profile() => {
                     "Variax 500 · read-only device access".into()
                 }
+                DeviceSupport::UnverifiedGuitarFirmware(notice)
+                    if notice.bass_reads_available() =>
+                {
+                    format!(
+                        "{} · read-only device access",
+                        notice.bass_model().unwrap_or("Variax Bass")
+                    )
+                }
                 DeviceSupport::UnverifiedGuitarFirmware(_) => {
                     "Unverified firmware · offline editing".into()
                 }
@@ -583,6 +591,14 @@ impl TabEntry {
                     if matches!(device.device.support, DeviceSupport::Refreshing(_)) =>
                 {
                     format!("{name} · checking")
+                }
+                Connection::Present
+                    if let Some(model) = device
+                        .guitar_firmware_notice()
+                        .filter(|notice| notice.bass_reads_available())
+                        .and_then(|notice| notice.bass_model()) =>
+                {
+                    format!("{model} · read-only")
                 }
                 Connection::Present if device.guitar_firmware_notice().is_some() => {
                     format!("{name} · offline only")
