@@ -9,6 +9,10 @@ use crate::{
 use std::time::Duration;
 
 const REPLY_WINDOW: Duration = Duration::from_secs(10);
+/// Reads of one block before a complete but invalid reply is reported.
+const ATTEMPTS: usize = 3;
+const RETRY_DELAY: Duration = Duration::from_millis(500);
+const INVALID: &str = "The same read failed three times. Switch the bass off and on and read it again. If it still fails, the sound may be damaged: restore it from a backup.";
 const INTERRUPTED: &str = "Switch the bass off and on before trying again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,21 +87,40 @@ fn fetch_block<L: Link>(
     stopping: &impl Fn() -> bool,
 ) -> Result<BassBlock, String> {
     let interrupted = |error| format!("{slot}: {error} {INTERRUPTED}");
-    session.send(Fetch(slot)).map_err(interrupted)?;
-    let reply = session
-        .wait_for_checked(
-            REPLY_WINDOW,
-            |reply| reply.starts_with(&HEADER) && reply.get(6) == Some(&0x45),
-            false,
-            || check_cancel(stopping),
-        )
-        .map_err(interrupted)?;
-    match reply {
-        Wait::Found(reply) => BassBlock::decode(member, slot, &reply).map_err(interrupted),
-        Wait::Timeout | Wait::OrphanQuiet if session.has_partial_sysex() => {
-            Err(interrupted("Incomplete Variax Bass read reply.".into()))
+    // Shortly after power-on or a sound change the bass can answer with a
+    // complete reply whose contents are wrong. Its reply has ended, so the same
+    // read is safe to repeat. A missing or cut reply is never repeated: the
+    // bass may still be waiting inside it.
+    for _ in 1..ATTEMPTS {
+        let reply = fetch_reply(session, slot, stopping).map_err(interrupted)?;
+        if let Ok(block) = BassBlock::decode(member, slot, &reply) {
+            return Ok(block);
         }
-        Wait::Timeout | Wait::OrphanQuiet => Err(interrupted("No Variax Bass read reply.".into())),
+        session.link.pause(RETRY_DELAY);
+        check_cancel(stopping)?;
+    }
+    let reply = fetch_reply(session, slot, stopping).map_err(interrupted)?;
+    BassBlock::decode(member, slot, &reply).map_err(|error| format!("{slot}: {error} {INVALID}"))
+}
+
+fn fetch_reply<L: Link>(
+    session: &mut Session<L>,
+    slot: BassSlot,
+    stopping: &impl Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    session.send(Fetch(slot))?;
+    let reply = session.wait_for_checked(
+        REPLY_WINDOW,
+        |reply| reply.starts_with(&HEADER) && reply.get(6) == Some(&0x45),
+        false,
+        || check_cancel(stopping),
+    )?;
+    match reply {
+        Wait::Found(reply) => Ok(reply),
+        Wait::Timeout | Wait::OrphanQuiet if session.has_partial_sysex() => {
+            Err("Incomplete Variax Bass read reply.".into())
+        }
+        Wait::Timeout | Wait::OrphanQuiet => Err("No Variax Bass read reply.".into()),
     }
 }
 

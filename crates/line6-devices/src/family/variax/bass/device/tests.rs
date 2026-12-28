@@ -149,12 +149,9 @@ fn failed_and_cancelled_reads_stop_before_the_next_slot() {
         ] {
             let valid = reply(6, slot);
             let short = valid[..valid.len() - 20].to_vec();
-            let mut bad_checksum = valid;
-            bad_checksum[8] = 1;
             for (member, payload, cancelled, expected, sent) in [
                 (4, None, false, "No model read", 1),
                 (6, Some(short.clone()), false, "Incomplete", 2),
-                (6, Some(bad_checksum), false, "checksum", 2),
                 (6, None, false, "No Variax Bass read reply", 2),
                 (6, Some(short), true, "cancelled", 2),
             ] {
@@ -177,6 +174,52 @@ fn failed_and_cancelled_reads_stop_before_the_next_slot() {
                 }
                 assert_eq!(fake.requests, requests, "{route:?}, {read:?}");
             }
+        }
+    }
+}
+
+#[test]
+fn a_complete_but_invalid_reply_is_read_again_and_never_accepted() {
+    let first = BassSlot::stored(0x40).unwrap();
+    let valid = reply(6, first);
+    let mut bad_checksum = valid.clone();
+    bad_checksum[8] = 1;
+    // The all-FF block a bass returned for U1 green after a sound change.
+    let mut erased = valid.clone();
+    let end = erased.len() - 1;
+    erased[8..end].fill(0x0f);
+    for route in ROUTES {
+        for (bad, error) in [
+            (vec![&erased], None),
+            (vec![&erased, &bad_checksum], None),
+            (vec![&bad_checksum; 3], Some("checksum")),
+            (vec![&erased; 3], Some("0xFF")),
+        ] {
+            let attempts = if error.is_some() { 3 } else { bad.len() + 1 };
+            let mut fake = Fake {
+                route,
+                now: Duration::ZERO,
+                requests: Vec::new(),
+                replies: std::iter::once(identity(6))
+                    .chain(bad.into_iter().cloned())
+                    .chain(std::iter::once(valid.clone()))
+                    .collect(),
+                cancel_on_read: None,
+            };
+            let mut log = Quiet;
+            let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
+            let result = read_blocks(&mut session, Read::Slot(first), || false);
+            match error {
+                None => assert_eq!(result.unwrap()[0].encode_reply(), valid),
+                Some(expected) => {
+                    let error = result.unwrap_err();
+                    assert!(error.contains(expected), "{error}");
+                    assert!(error.contains(INVALID));
+                }
+            }
+            let mut requests = vec![identity::REQUEST.to_vec()];
+            requests.extend(vec![read_request(first).to_vec(); attempts]);
+            assert_eq!(fake.requests, requests, "{route:?}");
         }
     }
 }

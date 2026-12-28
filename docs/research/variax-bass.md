@@ -88,8 +88,12 @@ successful reads and checked release. Existing files are preserved.
 
 The same read exchange runs on standalone Variax USB Interface and PODxt
 Live VDI routes on Linux, macOS and Windows. The app verifies the bass
-identity before a read and stops on an invalid or incomplete reply, timeout
-or cancellation. If a reply is interrupted, switch the bass off and on
+identity before a read and stops on an incomplete reply, timeout or
+cancellation. A Bass 705 can answer with a complete but wrong block shortly
+after power-on or a sound change, for example an all-FF U1 green. The app
+discards such a reply and repeats that read up to twice, 500 ms apart; it
+never saves a block that fails its checks. Three invalid replies in a row can
+also mean a damaged slot, which has to be restored from a backup. If a reply is interrupted, switch the bass off and on
 before trying again. The new read paths await the contributor's Bass 705
 hardware results on #620. The Bass 700 name position remains unverified.
 
