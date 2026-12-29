@@ -1581,8 +1581,9 @@ A Variax 500/700 uses the same four entries when its
 [local switches](switch-state.md) are open; Read unmodified and Revert follow
 the Write to device and Sync switches. In the app, Write to device and Revert
 are in **Model actions** and in the slot menu.
-One Variax 500 Write to device passed on hardware; the other paths are
-untested on hardware. [#669](https://github.com/guirossibrum/VariaxWorkbench/issues/669) · [#670](https://github.com/guirossibrum/VariaxWorkbench/issues/670)
+On a Variax 500, Write to device, Read unmodified and Sync of one model
+passed on hardware from the app; the CLI entries and the other paths are untested on
+hardware. [#669](https://github.com/guirossibrum/VariaxWorkbench/issues/669) · [#670](https://github.com/guirossibrum/VariaxWorkbench/issues/670)
 
 The same typed command entries cover Windows VDI through the
 [WinUSB route switches](switch-state.md). Offline transcripts cover device
