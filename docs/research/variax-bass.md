@@ -94,8 +94,9 @@ after power-on or a sound change, for example an all-FF U1 green. The app
 discards such a reply and repeats that read up to twice, 500 ms apart; it
 never saves a block that fails its checks. Three invalid replies in a row can
 also mean a damaged slot, which has to be restored from a backup. If a reply is interrupted, switch the bass off and on
-before trying again. The new read paths await the contributor's Bass 705
-hardware results on #620. The Bass 700 name position remains unverified.
+before trying again. The CLI and app-window reads passed on a Bass 705
+with firmware 2.01 (#620, #721); the repeated read after an invalid reply is
+covered by offline tests only. The Bass 700 name position remains unverified.
 
 ## Model block
 
