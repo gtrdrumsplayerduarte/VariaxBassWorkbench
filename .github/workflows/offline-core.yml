@@ -69,6 +69,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Owner guide offline smoke check
+        shell: bash
         run: |
           bash -n scripts/owner-checks.sh
           bash scripts/owner-checks.sh --help

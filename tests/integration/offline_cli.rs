@@ -478,7 +478,9 @@ fn legacy_commands_keep_output_exit_status_and_saved_bytes() {
     failure(cli([] as [&str; 0]), "Usage: variax-workbench preview");
 }
 
-#[cfg(unix)]
+// Non-UTF-8 file names are a Linux capability; macOS (APFS/HFS+) and Windows
+// reject them, so this path is only exercised on Linux.
+#[cfg(target_os = "linux")]
 #[test]
 fn preset_subcommands_accept_non_unicode_paths() {
     use std::os::unix::ffi::OsStrExt;

@@ -2556,7 +2556,7 @@ fn volume_pedal_minimum_cli_clips_finite_percentages_and_preserves_input() {
         );
         assert_eq!(fs::read(&input).unwrap(), before);
     }
-    for (value, expected) in [
+    for (index, (value, expected)) in [
         ("NaN", f32::NAN.to_bits()),
         ("Infinity", 1.0_f32.to_bits()),
         ("-Infinity", 0.0_f32.to_bits()),
@@ -2564,8 +2564,13 @@ fn volume_pedal_minimum_cli_clips_finite_percentages_and_preserves_input() {
         ("50f", 0.5_f32.to_bits()),
         ("50D", 0.5_f32.to_bits()),
         ("50F", 0.5_f32.to_bits()),
-    ] {
-        let output = temp.path().join(format!("nonfinite-{value}.l6t"));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // Index keeps the file name unique on case-insensitive file systems
+        // (macOS), where "50d"/"50D" and "50f"/"50F" would otherwise collide.
+        let output = temp.path().join(format!("nonfinite-{index}-{value}.l6t"));
         success(cli([
             "edit",
             input.to_str().unwrap(),
