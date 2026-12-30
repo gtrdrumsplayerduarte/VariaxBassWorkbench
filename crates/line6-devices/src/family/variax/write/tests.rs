@@ -1773,7 +1773,8 @@ mod editor_library {
                 assert_eq!(
                     session.link.write_times[store_start]
                         - session.link.write_times[store_start - 1],
-                    VARIAX_500_UPLOAD_QUIET
+                    VARIAX_500_UPLOAD_QUIET + Duration::from_millis(1),
+                    "one poll for a 0x74 notice before the store"
                 );
                 session.link.assert_finished();
             }

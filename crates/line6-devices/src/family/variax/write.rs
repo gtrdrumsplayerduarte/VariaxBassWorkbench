@@ -7,7 +7,7 @@ use super::{
     BANK_NAME_SIZE as NAME_SIZE, BRIDGE_CHUNK, HEADER, Preset, SESSION_SETTLE, VariaxRequest,
     bridge_message,
     diagnostic::{Operation as Trace, Reason, Reply},
-    is_reply, read_current_bank_name,
+    is_reply, read_current_bank_name, read_current_bank_name_within,
 };
 pub use super::{bank_name_store_refusal, read_bank_name};
 use crate::gate::Operation;
@@ -519,6 +519,23 @@ fn require_quiet_reply_stream<L: Link>(session: &mut Session<L>) -> Result<(), S
     Ok(())
 }
 
+/// The guitar sends 0x74 when its MIDI queue overflowed. The upload is then
+/// incomplete, and 0x61 would store the sound that was loaded before it.
+fn require_complete_upload<L: Link>(session: &mut Session<L>) -> Result<(), String> {
+    while let Some(events) = session.poll(Duration::from_millis(1))? {
+        for event in events {
+            if let Event::Sysex(reply) = event {
+                return Err(if is_reply(&reply, 0x74) {
+                    "The guitar's MIDI queue overflowed (0x74) and the sound did not arrive complete. Nothing was stored in this slot.".into()
+                } else {
+                    "Unexpected Variax message before the slot store. Nothing was stored in this slot.".into()
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Store one slot. The preparatory edit buffer and cleanup belong to G7.
 /// Cancellation after sending the store request leaves the slot state unknown.
 pub fn store<L: Link>(
@@ -727,7 +744,10 @@ fn store_editor_patch_impl<L: Link>(
         preset,
         program,
         || cancel_before_commit && stopping(),
-        |_| {
+        |session| {
+            if session.variax_500_identified {
+                require_complete_upload(session)?;
+            }
             committing = true;
             Ok(())
         },
@@ -926,6 +946,24 @@ pub fn store_editor_bank_name<L: Link>(
     let location = Preset::new(bank, 0).ok_or("Invalid Variax bank.")?;
     let bytes = name_field(name, 0)?;
     send_bank_name(session, location, &bytes)
+}
+
+/// Wait until the guitar has written a bank name and can take an upload.
+///
+/// 0x6C has no acknowledgement, and the guitar does not parse MIDI while it
+/// erases flash. On a Variax 500 an upload sent after the 700 ms pause caused
+/// 0x74, and a slot ended with a copy of the bank's first sound. The guitar
+/// parses 0x6D only after it has finished the name.
+pub fn confirm_editor_bank_name<L: Link>(
+    session: &mut Session<L>,
+    name: &str,
+) -> Result<(), String> {
+    let expected = name_field(name, 0)?;
+    let saved = read_current_bank_name_within(session, STORE_ACK)?;
+    if saved.reply[7..7 + NAME_SIZE] != expected {
+        return Err("The saved bank name differs from the requested name".into());
+    }
+    Ok(())
 }
 
 /// Verify and rewrite the bank's exact saved field inside a diagnostic patch block.

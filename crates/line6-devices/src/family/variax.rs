@@ -804,6 +804,13 @@ impl BankName {
 }
 
 fn read_current_bank_name<L: Link>(session: &mut Session<L>) -> Result<BankName, String> {
+    read_current_bank_name_within(session, BANK_REPLY_WINDOW)
+}
+
+fn read_current_bank_name_within<L: Link>(
+    session: &mut Session<L>,
+    window: Duration,
+) -> Result<BankName, String> {
     let event = Trace::BankRead.event().reply(Reply::BankName);
     event.record(session, Outcome::Started);
     let sent = session.send_chunked_sysex(
@@ -814,7 +821,7 @@ fn read_current_bank_name<L: Link>(session: &mut Session<L>) -> Result<BankName,
     );
     event.sent(session, sent, Reason::SendFailed)?;
     let packets = session.packets_in;
-    let result = session.wait_for(BANK_REPLY_WINDOW, is_bank_name_reply, false);
+    let result = session.wait_for(window, is_bank_name_reply, false);
     match result {
         Ok(Wait::Found(reply)) => {
             event.result(session, BankName::from_reply(reply), Reason::MalformedReply)

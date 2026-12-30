@@ -252,6 +252,18 @@ fn sync_batch<L: Link>(
                                 format!("{label}: {error}. Bank-name storage outcome is unknown.")
                             },
                         )?;
+                        // An upload after the name needs a guitar that is
+                        // listening again. Names alone keep the original sends.
+                        if session.variax_500_identified()
+                            && targets.iter().any(|target| target.position.bank() >= bank)
+                        {
+                            write::confirm_editor_bank_name(session, &target.name).map_err(
+                                |error| {
+                                    report.bank_store_unknown = true;
+                                    format!("{label}: {error}. No later item was stored.")
+                                },
+                            )?;
+                        }
                         report.sent_banks.push(bank);
                     } else {
                         notice(format!("Reading saved {label}…"));

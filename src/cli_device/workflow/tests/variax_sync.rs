@@ -79,6 +79,16 @@ fn wrapped(script: &mut Vec<Exchange>, payload: &[u8]) {
     ]);
 }
 
+#[cfg(feature = "usb")]
+/// The name read that a 500 answers once it has written the bank name.
+fn confirm_name_script(script: &mut Vec<Exchange>, field: &[u8], answered: bool) {
+    wrapped(script, &[0x6d]);
+    let mut reply = [0; 19];
+    reply[0] = 0x6d;
+    reply[1..].copy_from_slice(field);
+    script.last_mut().unwrap().1 = answered.then(|| command(&reply));
+}
+
 fn enter_block(script: &mut Vec<Exchange>) {
     script.push((BRIDGE_ON.into(), None));
     wrapped(script, &[0x2a, 1]);
@@ -995,6 +1005,7 @@ fn variax_500_sync_stores_the_bank_name_before_its_presets_on_each_route() {
             enter_block(&mut script);
             script.push((vec![0xc0, position.program_number()], None));
             wrapped(&mut script, &name_frame);
+            confirm_name_script(&mut script, &name_frame[1..], true);
             store_script(
                 &mut script,
                 prepared.targets[0].position,
@@ -1015,10 +1026,11 @@ fn variax_500_sync_stores_the_bank_name_before_its_presets_on_each_route() {
             let trace = trace();
             let report = fake
                 .with_link(&(), location, ProductProfile::Variax600, &trace, |link| {
-                    let identity = verify_on(link, ProductProfile::Variax600, &|| false)?;
-                    assert!(procedures::is_variax_500_read_only_identity(&identity));
                     let mut log = Quiet;
                     let mut session = Session::new(link, &Action::Sync, &mut log);
+                    let identified = procedures::identify_reported(&mut session).unwrap();
+                    let identity = &identified.identity;
+                    assert!(procedures::is_variax_500_read_only_identity(identity));
                     Ok(sync_with_playback(
                         &mut session,
                         Batch {
@@ -1465,6 +1477,7 @@ fn variax_500_sync_command_stores_one_bank_name_and_its_preset() {
             None,
         ));
         wrapped(&mut script, &name_frame);
+        confirm_name_script(&mut script, &name_frame[1..], true);
         store_script(
             &mut script,
             position,
@@ -1493,5 +1506,93 @@ fn variax_500_sync_command_stores_one_bank_name_and_its_preset() {
         assert_eq!(row.verified, [(2, 0)]);
         assert!(row.pending.is_empty());
         assert_eq!(fake.closed.get(), opens(route));
+    }
+}
+
+/// Hardware results of 2026-12-30: a model sent after a bank name made the
+/// guitar report 0x74, and after a Sync of both the selected slot held an
+/// exact copy of the bank's first sound.
+#[cfg(feature = "usb")]
+#[test]
+fn variax_500_mixed_write_never_stores_after_a_lost_upload() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Fault {
+        SilentName,
+        OtherName,
+        Overflow,
+    }
+
+    for route in VARIAX_500_ROUTES {
+        for fault in [Fault::SilentName, Fault::OtherName, Fault::Overflow] {
+            let tmp = tempfile::tempdir().unwrap();
+            let request = request(
+                W::DeviceVariaxWrite,
+                tmp.path(),
+                &["--slot", "2", "1", "--bank", "2", "--yes", "--confirm"],
+            );
+            let prepared = prepared_stores(&request);
+            let name = prepared.document.banks().unwrap()[2].name.clone();
+            let mut name_frame = [0; 19];
+            name_frame[0] = 0x6c;
+            name_frame[1..1 + name.len()].copy_from_slice(name.as_bytes());
+            let mut script = Vec::new();
+            enter_block(&mut script);
+            script.push((
+                vec![0xc0, Preset::new(2, 0).unwrap().program_number()],
+                None,
+            ));
+            wrapped(&mut script, &name_frame);
+            let mut answer = [0; 18];
+            answer.copy_from_slice(&name_frame[1..]);
+            if fault == Fault::OtherName {
+                answer[0] = b'?';
+            }
+            confirm_name_script(&mut script, &answer, fault != Fault::SilentName);
+            if fault == Fault::Overflow {
+                let mut store = Vec::new();
+                store_script(
+                    &mut store,
+                    prepared.targets[0].position,
+                    &prepared.stores.as_ref().unwrap()[0],
+                    false,
+                );
+                // Drop the three parts of the 0x61 message.
+                store.truncate(store.len() - 3);
+                store.last_mut().unwrap().1 = Some(vec![0xf0, 0, 1, 0x0c, 7, 0, 0x74, 0xf7]);
+                script.extend(store);
+            }
+            leave_block(&mut script);
+            let fake = Fake {
+                guitar_500_route: Some(route),
+                guitar_script: RefCell::new(Some(route_script(script, route))),
+                ..Fake::default()
+            };
+            let report = OPEN_500
+                .with(|| {
+                    run_prepared(
+                        &request,
+                        prepared,
+                        &trace(),
+                        || Ok(variax_route_fixture(route)),
+                        &fake,
+                    )
+                })
+                .unwrap();
+            let row = report.units[0].variax_sync.as_ref().unwrap();
+            assert!(row.verified.is_empty(), "{route:?} {fault:?}");
+            assert_eq!(row.pending, [(2, 1)]);
+            assert!(!row.store_unknown, "the slot was never written");
+            let detail = &report.units[0].detail;
+            let expected = match fault {
+                Fault::SilentName => "Timed out waiting for the Variax bank-name reply",
+                Fault::OtherName => "differs from the requested name",
+                Fault::Overflow => "Nothing was stored in this slot",
+            };
+            assert!(
+                format!("{detail:?}").contains(expected),
+                "{route:?} {fault:?}: {report:?}"
+            );
+            assert_eq!(fake.closed.get(), opens(route));
+        }
     }
 }
