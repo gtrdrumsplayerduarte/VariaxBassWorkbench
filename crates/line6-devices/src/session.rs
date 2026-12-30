@@ -364,7 +364,7 @@ impl<'a, L: Link> Session<'a, L> {
     fn note_send(&mut self, bytes: &[u8]) {
         // Keep the existing text trace's command prefix for Rig Check reports.
         let header = match bytes {
-            [0xf0, 0, 1, 0x0c, 7, 0, 0x3b | 0x43, ..] => Some(&bytes[..7]),
+            [0xf0, 0, 1, 0x0c, 7, 0, 0x3b | 0x43 | 0x45, ..] => Some(&bytes[..7]),
             [0xf0, 0, 1, 0x0c, 3, 0x71, ..] => Some(&bytes[..6]),
             _ => None,
         };

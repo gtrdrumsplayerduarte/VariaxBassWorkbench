@@ -1054,11 +1054,13 @@ impl ConnectionInventory {
     }
 
     /// Connection cards that currently show a Variax Bass.
-    pub(super) fn bass_rows(&self) -> impl Iterator<Item = (Attachment, &AttachmentKey)> {
+    pub(super) fn bass_rows(
+        &self,
+    ) -> impl Iterator<Item = (Attachment, &AttachmentKey, FirmwareNotice)> {
         self.rows.values().filter_map(|row| {
             let key = row.current.as_ref()?;
-            bass_notice(self.devices.get(key)?)?;
-            Some((row.attachment, &key.attachment))
+            let notice = bass_notice(self.devices.get(key)?)?;
+            Some((row.attachment, &key.attachment, notice))
         })
     }
 

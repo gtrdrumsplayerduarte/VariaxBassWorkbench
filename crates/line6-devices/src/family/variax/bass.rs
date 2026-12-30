@@ -1,5 +1,6 @@
 //! Variax Bass 700/705 model blocks and the opcode 0x44 slot-read messages
-//! (#620), with the shared read-only device exchange (#694).
+//! (#620), with the shared read-only device exchange (#694) and the slot
+//! store and RAM-only live edits (#723).
 //!
 //! Recorded on a Bass 705 with firmware 2.01 through the Variax USB
 //! Interface; see `docs/research/variax-bass.md`. The bass answers with its
@@ -7,10 +8,16 @@
 //! the guitar reply check does not accept bass replies.
 
 mod device;
+mod write;
 pub use device::{Read, read_blocks};
+pub use write::{
+    LIVE_ENABLES, LOCKING_ENABLE, LivePart, live_refusal, send_live, store_block, store_refusal,
+};
 
 use super::HEADER;
 use std::fmt;
+
+const INTERRUPTED: &str = "Switch the bass off and on before trying again.";
 
 /// Identity member of the Variax Bass (700) in the Line 6 material.
 pub const MEMBER_BASS_700: u16 = 2;
@@ -239,9 +246,7 @@ impl BassBlock {
         let mut out = Vec::with_capacity(9 + self.words.len() * 6);
         out.extend_from_slice(&HEADER);
         out.extend_from_slice(&[self.member as u8, 0x45, self.slot.0]);
-        for &w in &self.words {
-            out.extend((0..6).map(|k| ((w >> (4 * k)) & 0x0f) as u8));
-        }
+        write::push_words(&mut out, self.words.iter().copied());
         out.push(0xf7);
         out
     }

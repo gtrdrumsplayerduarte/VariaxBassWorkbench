@@ -1,6 +1,6 @@
 use super::*;
-use crate::cli_device::bass::Target;
-use line6_devices::family::variax::bass::{BassBlock, Read, read_blocks};
+use crate::cli_device::bass::{Target, Write};
+use line6_devices::family::variax::bass::{BassBlock, Read, read_blocks, send_live, store_block};
 
 struct ReadOnly;
 
@@ -13,6 +13,41 @@ impl GatePolicy for ReadOnly {
     }
 }
 
+/// The operations of one admitted write: a store also reads its slot back.
+struct WriteOnly(Write);
+
+impl GatePolicy for WriteOnly {
+    fn allows(&self, operation: Operation) -> bool {
+        match operation {
+            Operation::VariaxIdentity => true,
+            Operation::VariaxStoreRestore | Operation::VariaxSlotRead => {
+                matches!(self.0, Write::Store(_))
+            }
+            Operation::VariaxEditBufferWrite => matches!(self.0, Write::Live(_)),
+            _ => false,
+        }
+    }
+}
+
+pub(in crate::cli_device) fn write(
+    write: Write,
+    block: &BassBlock,
+    target: Target<'_>,
+    trace: &Trace,
+    stopping: impl Fn() -> bool,
+) -> Result<(), String> {
+    on_bass(
+        target,
+        &WriteOnly(write),
+        trace,
+        &stopping,
+        |session, stopping| match write {
+            Write::Store(slot) => store_block(session, slot, block, stopping),
+            Write::Live(part) => send_live(session, part, block, stopping),
+        },
+    )
+}
+
 pub(in crate::cli_device) fn capture(
     read: Read,
     target: Target<'_>,
@@ -20,6 +55,24 @@ pub(in crate::cli_device) fn capture(
     trace: &Trace,
     stopping: impl Fn() -> bool,
 ) -> Result<usize, String> {
+    let blocks = on_bass(target, &ReadOnly, trace, &stopping, |session, stopping| {
+        read_blocks(session, read, stopping)
+    })?;
+    if stopping() {
+        return Err("Variax Bass read cancelled.".into());
+    }
+    super::super::bass::save_capture(output, &blocks)?;
+    Ok(blocks.len())
+}
+
+/// Open the selected Bass route, run one exchange on it and release it.
+fn on_bass<T>(
+    target: Target<'_>,
+    policy: &dyn GatePolicy,
+    trace: &Trace,
+    stopping: &impl Fn() -> bool,
+    run: impl FnOnce(&mut Session<'_, &mut dyn Link>, &dyn Fn() -> bool) -> Result<T, String>,
+) -> Result<T, String> {
     let backend = super::super::native::Native;
     let bridges = discover(trace, super::super::system_inventory)?;
     let candidates = list(&bridges).units;
@@ -63,19 +116,13 @@ pub(in crate::cli_device) fn capture(
             return Err(notice.message());
         }
     }
-    let blocks: Vec<BassBlock> = trace
+    trace
         .observe_device(|| {
             backend.with_status_link(&lease, location, ProductProfile::Variax600, trace, |link| {
                 let mut log = Quiet;
-                let mut session = Session::new(link, &ReadOnly, &mut log);
-                read_blocks(&mut session, read, stopping).map_err(incomplete)
+                let mut session = Session::new(link, policy, &mut log);
+                run(&mut session, &stopping).map_err(incomplete)
             })
         })
-        .map_err(|error| error.detail)?;
-    drop(lease);
-    if stopping() {
-        return Err("Variax Bass read cancelled.".into());
-    }
-    super::super::bass::save_capture(output, &blocks)?;
-    Ok(blocks.len())
+        .map_err(|error| error.detail)
 }

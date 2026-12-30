@@ -117,6 +117,9 @@ pub(super) fn run(command: Option<Command>, args: Vec<OsString>) -> Result<(), C
                 | W::DeviceVariaxSync => {
                     variax_workbench::cli_device::print_variax_sync_help()?;
                 }
+                W::DeviceBassStore | W::DeviceBassLiveEdit => {
+                    variax_workbench::cli_device::bass::print_write_help()?;
+                }
                 W::DeviceRecall => variax_workbench::cli_device::print_recall_help()?,
                 W::DeviceStore => variax_workbench::cli_device::print_store_help()?,
                 W::DeviceSelectPodxt => variax_workbench::cli_device::print_podxt_select_help()?,
@@ -228,6 +231,8 @@ pub(super) fn run(command: Option<Command>, args: Vec<OsString>) -> Result<(), C
                 | W::DeviceBassReadCurrent
                 | W::DeviceBassReadSlot
                 | W::DeviceBassReadAll
+                | W::DeviceBassStore
+                | W::DeviceBassLiveEdit
                 | W::DeviceReadCurrent
                 | W::DevicePodxtDiagnostic
                 | W::DeviceStringVolume

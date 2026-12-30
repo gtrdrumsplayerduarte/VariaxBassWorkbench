@@ -12,9 +12,11 @@ required gates, route capabilities and confirmations in effect.
 | Constant | Source file | User-visible path | State | Reason in source |
 | --- | --- | --- | --- | --- |
 | `AMP_SETUP_FLASH_SEND_APPROVED` | [`src/families/podxt/patch_transfer.rs`](../src/families/podxt/patch_transfer.rs) | PODxt Live Save Amp Setup | open | #450 opens the separate #395 working-buffer and confirmed Amp Setup paths. |
+| `APPROVED_BASS_LIVE_EDIT` | [`src/cli_device/bass.rs`](../src/cli_device/bass.rs) | Variax Bass RAM-only live edit | closed | Closed pending contributor hardware verification (#723). |
 | `APPROVED_BASS_READ_ALL` | [`src/cli_device/bass.rs`](../src/cli_device/bass.rs) | Variax Bass all stored-slot reads | open | Owner authorized GUI read-only availability (#721); Bass 705 CLI passed hardware check (#694). |
 | `APPROVED_BASS_READ_CURRENT` | [`src/cli_device/bass.rs`](../src/cli_device/bass.rs) | Variax Bass active buffer read | open | Owner authorized GUI read-only availability (#721); Bass 705 CLI passed hardware check (#694). |
 | `APPROVED_BASS_READ_SLOT` | [`src/cli_device/bass.rs`](../src/cli_device/bass.rs) | Variax Bass single stored-slot read | open | Owner authorized GUI read-only availability (#721); Bass 705 CLI passed hardware check (#694). |
+| `APPROVED_BASS_STORE` | [`src/cli_device/bass.rs`](../src/cli_device/bass.rs) | Variax Bass store to a user slot | closed | Closed pending contributor hardware verification (#723). |
 | `APPROVED_FIRMWARE_READ` | [`crates/line6-devices/src/family/podxt/firmware_read.rs`](../crates/line6-devices/src/family/podxt/firmware_read.rs) | PODxt Live standalone firmware compatibility sweep | closed | The separate #271 compatibility sweep remains outside the shipped workflow. |
 | `APPROVED_STRING_LEVEL_EDIT` | [`crates/line6-devices/src/family/variax/string_levels.rs`](../crates/line6-devices/src/family/variax/string_levels.rs) | Variax String Volume Setup temporary RAM edit | open | #450 opens reads and temporary RAM edits for String Volume Setup. |
 | `APPROVED_STRING_LEVEL_PIEZO` | [`crates/line6-devices/src/family/variax/string_levels/editor.rs`](../crates/line6-devices/src/family/variax/string_levels/editor.rs) | Variax String Volume Setup Piezo checkbox | closed | Both shipped Workbench layouts omit the Piezo checkbox (V08). |

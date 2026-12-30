@@ -77,6 +77,8 @@ fn every_registered_device_command_refuses_native_access_with_full_consent() {
             }
             W::DeviceBassReadCurrent | W::DeviceBassReadAll => &["bass.json", "--yes"],
             W::DeviceBassReadSlot => &["40", "bass.json", "--yes"],
+            W::DeviceBassStore => &["40", "bass.json", "--yes", "--confirm"],
+            W::DeviceBassLiveEdit => &["filters", "bass.json", "--yes", "--confirm"],
             W::DevicePodxtDiagnostic => &["tone", "--yes"],
             W::DeviceRecall | W::DeviceReviewLockerChannel => {
                 &["podxt", "1A", "--yes", "--confirm"]
@@ -130,6 +132,32 @@ fn every_registered_device_command_refuses_native_access_with_full_consent() {
             assert_eq!(output.status.code(), Some(3), "{command:?}: {output:?}");
         }
     }
+}
+
+#[test]
+fn bass_writes_need_both_consents_and_explain_themselves() {
+    let root = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        common::workbench_command!("variax-workbench", root.path())
+            .current_dir(root.path())
+            .arg("device")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for command in [["bass-store", "40"], ["bass-live-edit", "levels"]] {
+        for consent in [&[][..], &["--yes"], &["--confirm"]] {
+            let output = run(&[&command[..], &["missing.json"], consent].concat());
+            assert_eq!(output.status.code(), Some(3), "{output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains("declined by default"), "{stderr}");
+        }
+        let help = run(&[command[0], "--help"]);
+        let text = String::from_utf8_lossy(&help.stdout);
+        assert!(help.status.success() && text.contains("--from HEX_SLOT"));
+    }
+    let factory = run(&["bass-store", "58", "missing.json", "--yes", "--confirm"]);
+    assert_eq!(factory.status.code(), Some(2), "{factory:?}");
 }
 
 #[test]

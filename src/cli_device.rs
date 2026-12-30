@@ -1459,6 +1459,9 @@ fn run_device(command: WorkbenchCommand, args: &[OsString]) -> Result<(), Comman
     ) {
         return bass::run(command, args);
     }
+    if matches!(command, W::DeviceBassStore | W::DeviceBassLiveEdit) {
+        return bass::run_write(command, args);
+    }
     if command == W::DeviceSpiderDiagnostic {
         return spider_diagnostic::run(args);
     }

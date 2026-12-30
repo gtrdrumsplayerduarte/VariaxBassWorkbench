@@ -785,6 +785,25 @@ The [test procedure](research/variax-bass.md#workbench-read-only-testing)
 describes the capture and the [switch inventory](switch-state.md) lists
 availability. [#694](https://github.com/guirossibrum/VariaxWorkbench/issues/694)
 
+### Variax Bass writes
+
+A build with an open [write switch](switch-state.md) adds two menus beside the
+reads for a Variax Bass 705 with firmware 2.01. The shipped switches are
+closed. Each action takes a JSON capture saved by a Bass read. The app asks
+before a store; the CLI needs `--yes` and `--confirm`.
+
+| Device connections and Home action | CLI command |
+| --- | --- |
+| Store in a slot | `device bass-store HEX_SLOT CAPTURE_FILE --yes --confirm` |
+| Send to active sound, Pickup filters | `device bass-live-edit filters CAPTURE_FILE --yes --confirm` |
+| Send to active sound, String levels | `device bass-live-edit levels CAPTURE_FILE --yes --confirm` |
+| Send to active sound, Block enables | `device bass-live-edit enables CAPTURE_FILE --yes --confirm` |
+
+The CLI option `--from HEX_SLOT` takes one sound from a capture with several.
+The [protocol notes](research/variax-bass.md#workbench-writes) describe the
+checks. The paths are untested on hardware.
+[#723](https://github.com/guirossibrum/VariaxWorkbench/issues/723)
+
 ### Device reads
 
 PODxt Live Device CLI commands use WinUSB interface 0 on Windows for

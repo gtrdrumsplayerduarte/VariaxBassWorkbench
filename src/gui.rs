@@ -166,6 +166,10 @@ enum PickerAction {
         read: line6_devices::family::variax::bass::Read,
         attachment: variax_workbench::attachment_key::AttachmentKey,
     },
+    BassWrite {
+        write: variax_workbench::cli_device::bass::Write,
+        attachment: variax_workbench::attachment_key::AttachmentKey,
+    },
     LibraryHome,
     Backup {
         choice: BackupChoice,
@@ -460,6 +464,7 @@ struct Workbench {
     shell_picker: Option<shell::ShellInvocation>,
     bass_read_job: Option<shell::BassReadJob>,
     bass_read_result: Option<shell::BassReadResult>,
+    bass_store_confirmation: Option<shell::BassStoreConfirmation>,
     help: bool,
     editor_chrome: shell::EditorChrome,
     session_log_panel: shell::SessionLogPanel,

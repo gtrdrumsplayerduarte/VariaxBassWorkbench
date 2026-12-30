@@ -179,6 +179,10 @@ gui_inventory! {
       workbench(W::DeviceBassReadCurrent) => [ReadBassCurrent,];
       workbench(W::DeviceBassReadSlot) => [ReadBassSlot,];
       workbench(W::DeviceBassReadAll) => [ReadBassAll,];
+      workbench(W::DeviceBassStore) => [StoreBassSlot,];
+      workbench(W::DeviceBassLiveEdit) => [
+        SendBassFilters, SendBassLevels, SendBassEnables,
+      ];
       workbench(W::Wb2DeviceInfo) => [OpenWb2DeviceInfo, CloseWb2DeviceInfo,];
       workbench(W::DeviceList) => [RescanWb2DeviceInfo,];
       workbench(W::Wb2Quit) => [SaveWb2QuitFiles, DeclineWb2QuitFiles,];

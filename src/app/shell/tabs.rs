@@ -524,8 +524,13 @@ impl DeviceTab {
                 DeviceSupport::UnverifiedGuitarFirmware(notice)
                     if notice.bass_reads_available() =>
                 {
+                    let access = if notice.bass_writes_available() {
+                        "read and write device access"
+                    } else {
+                        "read-only device access"
+                    };
                     format!(
-                        "{} · read-only device access",
+                        "{} · {access}",
                         notice.bass_model().unwrap_or("Variax Bass")
                     )
                 }
@@ -594,6 +599,7 @@ impl TabEntry {
                 }
                 Connection::Present => match device.guitar_firmware_notice() {
                     Some(notice) if notice.bass_reads_available() => match notice.bass_model() {
+                        Some(model) if notice.bass_writes_available() => model.into(),
                         Some(model) => format!("{model} · read-only"),
                         None => name.into(),
                     },

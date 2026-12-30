@@ -9,7 +9,7 @@ use crate::session_log::{ConnectionCardState, Endpoint, Operation};
 
 mod bass_reads;
 mod view;
-pub use bass_reads::{BassReadAction, BassReads, Stopping, bass_read_controls, bass_read_progress};
+pub use bass_reads::{BassAction, BassProgress, BassReads, bass_read_controls, bass_read_progress};
 pub use view::{
     Action, HomeFamily, HomeRecovery, show, show_home, show_home_connections, show_observing_close,
     show_startup, show_supported,

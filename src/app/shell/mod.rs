@@ -7,7 +7,7 @@ use variax_workbench::{
 };
 
 mod bass_reads;
-pub(super) use bass_reads::{BassReadJob, BassReadResult};
+pub(super) use bass_reads::{BassReadJob, BassReadResult, BassStoreConfirmation};
 mod connection_inventory;
 mod detect;
 mod device_check_stage;
@@ -137,6 +137,7 @@ impl Workbench {
             shell_picker: None,
             bass_read_job: None,
             bass_read_result: None,
+            bass_store_confirmation: None,
             help: false,
             editor_chrome: EditorChrome::default(),
             session_log_panel: SessionLogPanel::new(),
@@ -417,6 +418,14 @@ impl Workbench {
                 }
                 return;
             }
+            PickerAction::BassWrite { write, attachment } => {
+                if let Some(path) = path {
+                    self.open_bass_capture(ctx, write, attachment, &path, invocation);
+                } else {
+                    self.record_bass_picker_cancel(invocation);
+                }
+                return;
+            }
             PickerAction::ExportSessionLog => {
                 if let Some(invocation) = &invocation {
                     invocation.record(disposition);
@@ -576,6 +585,7 @@ impl Workbench {
 
     fn has_other_prompt(&self) -> bool {
         self.detect_confirmation.is_some()
+            || self.bass_store_confirmation.is_some()
             || self
                 .tabs
                 .active
@@ -1204,6 +1214,7 @@ impl Workbench {
 
     fn request_close_with(&mut self, ctx: &egui::Context, invocation: ShellInvocation) {
         self.detect_confirmation = None;
+        self.cancel_bass_store();
         if self.permit_close {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -1343,6 +1354,7 @@ impl Workbench {
             );
             self.apply_connection_action(action, ctx);
             self.pending_dialog(ctx);
+            self.bass_store_dialog(ctx);
             self.poll_picker(ctx);
             self.poll_bass_read(ctx);
             return;
@@ -1746,6 +1758,7 @@ impl Workbench {
         self.pending_dialog(ctx);
         self.device_check_window(ctx);
         self.detect_dialog(ctx);
+        self.bass_store_dialog(ctx);
         self.connection_window(ctx);
         self.startup_backup_dialog(ctx);
         // Window closes discard their actions before any late picker result runs.

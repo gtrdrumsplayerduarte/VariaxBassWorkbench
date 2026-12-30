@@ -1,31 +1,52 @@
-//! Variax Bass read controls shared by the connection cards and Home.
+//! Variax Bass read and write controls shared by the connection cards and Home.
 
-use crate::{cli_device::bass, ui::theme};
+use crate::{
+    cli_device::bass::{self, Write},
+    ui::theme,
+};
 use eframe::egui::{self, RichText};
-use line6_devices::family::variax::bass::{BassSlot, Read};
+use line6_devices::family::variax::bass::{BassSlot, LivePart, Read};
 
-/// Current read state of one connected Variax Bass.
+/// Current read or write state of one connected Variax Bass.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BassReads {
-    /// A new read can start now.
+    /// A new read or write can start now.
     pub enabled: bool,
-    /// A read of this bass is running, and whether it was asked to stop.
-    pub running: Option<Stopping>,
-    /// The outcome of the last read of this bass.
+    /// This model and firmware may use the write paths open in this build.
+    pub writable: bool,
+    /// What is running on this bass.
+    pub running: Option<BassProgress>,
+    /// The outcome of the last read or write of this bass.
     pub result: Option<Result<String, String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Stopping(pub bool);
+pub enum BassProgress {
+    /// A read, and whether it was asked to stop.
+    Reading { stopping: bool },
+    /// A write. It is short and must finish.
+    Writing,
+}
+
+impl BassProgress {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Reading { .. } => "Reading Variax Bass…",
+            Self::Writing => "Writing to Variax Bass. Keep it connected…",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BassReadAction {
+pub enum BassAction {
     Read(Read),
+    Write(Write),
     Cancel,
 }
 
 /// The three approved reads. A read whose switch is closed stays disabled.
-pub fn bass_read_controls(ui: &mut egui::Ui, enabled: bool) -> Option<BassReadAction> {
+/// `writable` adds the writes, each disabled while its switch is closed.
+pub fn bass_read_controls(ui: &mut egui::Ui, enabled: bool, writable: bool) -> Option<BassAction> {
     let mut chosen = None;
     let mut read_button = |ui: &mut egui::Ui, label: &str, read: Read| {
         if ui
@@ -35,7 +56,7 @@ pub fn bass_read_controls(ui: &mut egui::Ui, enabled: bool) -> Option<BassReadAc
             )
             .clicked()
         {
-            chosen = Some(BassReadAction::Read(read));
+            chosen = Some(BassAction::Read(read));
         }
     };
     ui.horizontal_wrapped(|ui| {
@@ -51,27 +72,72 @@ pub fn bass_read_controls(ui: &mut egui::Ui, enabled: bool) -> Option<BassReadAc
         });
         read_button(ui, "Read all slots…", Read::AllSlots);
     });
+    if writable {
+        chosen = write_controls(ui, enabled)
+            .map(BassAction::Write)
+            .or(chosen);
+    }
     if !bass::any_available() {
         ui.label("Variax Bass reads are unavailable in this build.");
     }
     chosen
 }
 
-/// Progress of a running read with its Cancel button.
-pub fn bass_read_progress(ui: &mut egui::Ui, stopping: Stopping) -> Option<BassReadAction> {
-    ui.horizontal(|ui| {
-        ui.spinner();
-        ui.label("Reading Variax Bass…");
+fn write_controls(ui: &mut egui::Ui, enabled: bool) -> Option<Write> {
+    let mut chosen = None;
+    let mut write_button = |ui: &mut egui::Ui, label: &str, write: Write| {
+        if ui
+            .add_enabled(
+                enabled && write.available(),
+                super::view::action_button(label),
+            )
+            .clicked()
+        {
+            chosen = Some(write);
+        }
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.menu_button("Store in a slot…", |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .show(ui, |ui| {
+                    for slot in BassSlot::all_stored().filter(|slot| !slot.is_factory()) {
+                        write_button(ui, &slot.to_string(), Write::Store(slot));
+                    }
+                });
+        });
+        ui.menu_button("Send to active sound…", |ui| {
+            for part in LivePart::ALL {
+                let label = match part {
+                    LivePart::Filters => "Pickup filters",
+                    LivePart::Levels => "String levels",
+                    LivePart::Enables => "Block enables",
+                };
+                write_button(ui, label, Write::Live(part));
+            }
+        });
     });
-    ui.add_enabled(!stopping.0, super::view::action_button("Cancel bass read"))
-        .clicked()
-        .then_some(BassReadAction::Cancel)
+    chosen
 }
 
-pub(super) fn card(ui: &mut egui::Ui, reads: &BassReads) -> Option<BassReadAction> {
-    let mut chosen = bass_read_controls(ui, reads.enabled);
-    if let Some(stopping) = reads.running {
-        chosen = chosen.or(bass_read_progress(ui, stopping));
+/// Progress of a running read with its Cancel button, or of a write.
+pub fn bass_read_progress(ui: &mut egui::Ui, progress: BassProgress) -> Option<BassAction> {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(progress.label());
+    });
+    let BassProgress::Reading { stopping } = progress else {
+        return None;
+    };
+    ui.add_enabled(!stopping, super::view::action_button("Cancel bass read"))
+        .clicked()
+        .then_some(BassAction::Cancel)
+}
+
+pub(super) fn card(ui: &mut egui::Ui, reads: &BassReads) -> Option<BassAction> {
+    let mut chosen = bass_read_controls(ui, reads.enabled, reads.writable);
+    if let Some(progress) = reads.running {
+        chosen = chosen.or(bass_read_progress(ui, progress));
     }
     match &reads.result {
         Some(Ok(message)) => {

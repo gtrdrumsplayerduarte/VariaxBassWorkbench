@@ -3,7 +3,7 @@ use std::time::Instant;
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Stroke, StrokeKind, vec2};
 
 use super::{
-    Attachment, BassReadAction, Connections, Detection, LibraryStatus, ReconnectStatus, Row, Status,
+    Attachment, BassAction, Connections, Detection, LibraryStatus, ReconnectStatus, Row, Status,
 };
 use crate::session_log::ConnectionCardState as Card;
 use crate::ui::theme;
@@ -24,7 +24,7 @@ pub enum Action {
     SkipDownload(Attachment),
     OpenZadig,
     ShowDriverRestore,
-    BassRead(Attachment, BassReadAction),
+    BassRead(Attachment, BassAction),
 }
 
 pub struct HomeRecovery {
@@ -829,7 +829,13 @@ fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Act
             return offline_editor(ui, row);
         }
         Status::ReadOnly(label) => {
-            status_label(ui, row, Card::Connected, "Read-only device access");
+            let writable = row.bass_reads.as_ref().is_some_and(|bass| bass.writable);
+            let access = if writable {
+                "Read and write device access"
+            } else {
+                "Read-only device access"
+            };
+            status_label(ui, row, Card::Connected, access);
             ui.label(label);
             let read = row.bass_reads.as_ref().and_then(|reads| {
                 super::bass_reads::card(ui, reads)

@@ -1,6 +1,6 @@
 //! Read-only device requests shared by direct and relayed Variax links.
 
-use super::{BassBlock, BassSlot, HEADER, block_words, read_request};
+use super::{BassBlock, BassSlot, HEADER, INTERRUPTED, block_words, read_request};
 use crate::{
     family::variax::{IDENTITY_FAMILY, identify_if_present_cancellable},
     gate::Operation,
@@ -13,7 +13,6 @@ const REPLY_WINDOW: Duration = Duration::from_secs(10);
 const ATTEMPTS: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
 const INVALID: &str = "The same read failed three times. Switch the bass off and on and read it again. If it still fails, the sound may be damaged: restore it from a backup.";
-const INTERRUPTED: &str = "Switch the bass off and on before trying again.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Read {
@@ -73,14 +72,14 @@ pub fn read_blocks<L: Link>(
     }
 }
 
-fn check_cancel(stopping: &impl Fn() -> bool) -> Result<(), String> {
+pub(super) fn check_cancel(stopping: &impl Fn() -> bool) -> Result<(), String> {
     if stopping() {
-        return Err("Variax Bass read cancelled.".into());
+        return Err("Variax Bass operation cancelled.".into());
     }
     Ok(())
 }
 
-fn fetch_block<L: Link>(
+pub(super) fn fetch_block<L: Link>(
     session: &mut Session<L>,
     member: u16,
     slot: BassSlot,

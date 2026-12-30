@@ -108,9 +108,19 @@ impl FirmwareNotice {
     }
 
     /// A recognized Variax Bass with at least one read path open in this
-    /// build. This never admits an edit, send, store or library action.
+    /// build. This never admits an editor connection or a library action.
     pub fn bass_reads_available(self) -> bool {
         self.bass && bass::any_available()
+    }
+
+    /// The Bass 705 firmware confirmed for the writes, with at least one of
+    /// their paths open in this build.
+    pub fn bass_writes_available(self) -> bool {
+        self.confirmed_bass() && bass::any_write_available()
+    }
+
+    fn confirmed_bass(self) -> bool {
+        self.bass && self.member == MEMBER_BASS_705 && self.reported == Some((2, 1))
     }
 
     /// The connection is recognized and limited to its approved reads.
@@ -263,7 +273,13 @@ impl FirmwareNotice {
         .into_iter()
         .filter_map(|(read, command)| bass::available(read).then_some(command))
         .collect();
-        let tested = if self.member == MEMBER_BASS_705 && self.reported == Some((2, 1)) {
+        if self.bass_writes_available() {
+            return format!(
+                "{model}{firmware} connected. Use the buttons in Device connections or on Home. CLI commands: variax-workbench {}, device bass-store, device bass-live-edit. Read all slots to a file before the first store.",
+                commands.join(", ")
+            );
+        }
+        let tested = if self.confirmed_bass() {
             ""
         } else {
             " These reads have only been tested on a Variax Bass 705 with firmware 2.01."

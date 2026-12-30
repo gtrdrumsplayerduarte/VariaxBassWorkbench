@@ -384,6 +384,10 @@ fn pointer(pos: Pos2, pressed: bool) -> egui::Event {
 }
 
 fn text_shape(output: &egui::FullOutput, expected: &str) -> Rect {
+    find_text(output, expected).unwrap_or_else(|| panic!("missing text: {expected}"))
+}
+
+fn find_text(output: &egui::FullOutput, expected: &str) -> Option<Rect> {
     fn find(shape: &egui::Shape, expected: &str) -> Option<Rect> {
         match shape {
             egui::Shape::Text(text) if text.galley.text() == expected => {
@@ -397,7 +401,6 @@ fn text_shape(output: &egui::FullOutput, expected: &str) -> Rect {
         .shapes
         .iter()
         .find_map(|shape| find(&shape.shape, expected))
-        .unwrap_or_else(|| panic!("missing text: {expected}"))
 }
 
 fn home_text_count(output: &egui::FullOutput, expected: &str) -> usize {
@@ -1232,7 +1235,7 @@ fn driver_setup_keeps_the_restore_guide_once_every_connection_has_winusb() {
 
 #[test]
 fn bass_read_card_routes_reads_and_cancel_and_keeps_offline_editing() {
-    use super::{BassReadAction, BassReads, Stopping};
+    use super::{BassAction, BassProgress, BassReads};
     use line6_devices::family::variax::bass::Read as BassRead;
 
     let mut screen = Screen::new();
@@ -1245,6 +1248,7 @@ fn bass_read_card_routes_reads_and_cancel_and_keeps_offline_editing() {
             GUITAR,
             BassReads {
                 enabled,
+                writable: false,
                 running,
                 result,
             },
@@ -1263,23 +1267,27 @@ fn bass_read_card_routes_reads_and_cancel_and_keeps_offline_editing() {
         screen.click_text(label);
         assert_eq!(
             screen.action,
-            Some(Action::BassRead(GUITAR, BassReadAction::Read(read)))
+            Some(Action::BassRead(GUITAR, BassAction::Read(read)))
         );
     }
 
-    screen
-        .connections
-        .set_bass_reads(reads(false, Some(Stopping(false)), None));
+    screen.connections.set_bass_reads(reads(
+        false,
+        Some(BassProgress::Reading { stopping: false }),
+        None,
+    ));
     screen.click_text("Read all slots…");
     assert_eq!(screen.action, None, "a second read cannot start");
     screen.click_text("Cancel bass read");
     assert_eq!(
         screen.action,
-        Some(Action::BassRead(GUITAR, BassReadAction::Cancel))
+        Some(Action::BassRead(GUITAR, BassAction::Cancel))
     );
-    screen
-        .connections
-        .set_bass_reads(reads(false, Some(Stopping(true)), None));
+    screen.connections.set_bass_reads(reads(
+        false,
+        Some(BassProgress::Reading { stopping: true }),
+        None,
+    ));
     screen.click_text("Cancel bass read");
     assert_eq!(screen.action, None, "one stop request is enough");
 
@@ -1294,4 +1302,81 @@ fn bass_read_card_routes_reads_and_cancel_and_keeps_offline_editing() {
     screen.connections.set_bass_reads(Vec::new());
     let output = screen.draw(vec![]);
     assert_eq!(home_text_count(&output, "Read all slots…"), 0);
+}
+
+#[test]
+fn bass_writes_appear_only_for_a_writable_bass_and_need_their_open_switch() {
+    use super::{BassAction, BassProgress, BassReads};
+    use crate::cli_device::bass::{Write, WritePaths};
+    use line6_devices::family::variax::bass::{BassSlot, LivePart};
+
+    const STORE: &str = "Store in a slot…";
+    const SEND: &str = "Send to active sound…";
+    let mut screen = Screen::new();
+    let c = &mut screen.connections;
+    c.detection(Detection::Complete);
+    c.arrived(GUITAR, guitar(None));
+    c.verified(GUITAR, Verification::ReadOnly("Bass.".into()));
+    let state = |writable, running: Option<BassProgress>| {
+        let reads = BassReads {
+            enabled: running.is_none(),
+            writable,
+            running,
+            result: None,
+        };
+        vec![(GUITAR, reads)]
+    };
+    let open = |store, live| WritePaths { store, live };
+
+    c.set_bass_reads(state(false, None));
+    screen.draw(vec![]);
+    let output = screen.draw(vec![]);
+    text_shape(&output, "Read-only device access");
+    for label in [STORE, SEND] {
+        assert!(find_text(&output, label).is_none(), "{label}");
+    }
+
+    open(true, true).with(|| {
+        screen.connections.set_bass_reads(state(true, None));
+        screen.draw(vec![]);
+        text_shape(&screen.draw(vec![]), "Read and write device access");
+        screen.click_text(STORE);
+        screen.click_text("U1 red");
+        let slot = BassSlot::stored(0x41).unwrap();
+        assert_eq!(
+            screen.action,
+            Some(Action::BassRead(
+                GUITAR,
+                BassAction::Write(Write::Store(slot))
+            ))
+        );
+        for (label, part) in [
+            ("Pickup filters", LivePart::Filters),
+            ("String levels", LivePart::Levels),
+            ("Block enables", LivePart::Enables),
+        ] {
+            screen.click_text(SEND);
+            screen.click_text(label);
+            assert_eq!(
+                screen.action,
+                Some(Action::BassRead(
+                    GUITAR,
+                    BassAction::Write(Write::Live(part))
+                ))
+            );
+        }
+    });
+    open(true, false).with(|| {
+        screen.click_text(SEND);
+        screen.click_text("Pickup filters");
+        assert_eq!(screen.action, None, "the closed path stays disabled");
+    });
+
+    // A running write cannot be cancelled.
+    screen
+        .connections
+        .set_bass_reads(state(true, Some(BassProgress::Writing)));
+    let output = screen.draw(vec![]);
+    text_shape(&output, BassProgress::Writing.label());
+    assert!(find_text(&output, "Cancel bass read").is_none());
 }
