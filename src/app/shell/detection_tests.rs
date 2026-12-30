@@ -1644,6 +1644,65 @@ fn variax_500_read_only_identity_offers_backup_without_granting_editor_control()
 }
 
 #[test]
+fn a_connected_variax_500_is_not_labelled_offline() {
+    use variax_workbench::variax_device_sync::Variax500Paths;
+
+    let (ctx, mut app, source) = fixture();
+    source.usb(true, false);
+    tick(&ctx, &mut app);
+    let parent = entries(&app)[0].2.device.key.attachment.clone();
+    let mut reply = variax_workbench::identity_stage::guitar_reply();
+    reply[10] = 0;
+    let identity = line6_devices::identity::Identity::parse(&reply).unwrap();
+    source.finish(
+        parent,
+        SimulatedGuitar::Unverified(
+            variax_workbench::identity_stage::UnverifiedGuitarReply::from_identity(&identity)
+                .unwrap(),
+        ),
+    );
+    tick(&ctx, &mut app);
+
+    let labels = |app: &Workbench| {
+        let (_, id, device) = entries(app).swap_remove(1);
+        let entry = &app.tabs.entries[app.tabs.index(id).unwrap()];
+        let notice = device.guitar_firmware_notice().unwrap();
+        (entry.title(), device.status(), notice.message())
+    };
+    let paths = |write, sync, bank_names| Variax500Paths {
+        write,
+        sync,
+        bank_names,
+    };
+    let (title, status, message) = paths(false, false, false).with(|| labels(&app));
+    assert_eq!(title, "Variax 500 · read-only");
+    assert_eq!(status, "Variax 500 · read-only device access");
+    assert!(message.contains("read-only profile"));
+    for (open, access) in [
+        (paths(true, false, false), "Write to device"),
+        (paths(false, true, false), "Sync"),
+        (paths(true, true, true), "Write to device, Sync, bank names"),
+    ] {
+        let (title, status, message) = open.with(|| labels(&app));
+        assert_eq!(title, "Variax 500");
+        assert_eq!(status, format!("Variax 500/700 · {access}"));
+        assert_eq!(
+            message,
+            format!("Variax 500/700 firmware 3.10 connected: {access}.")
+        );
+    }
+
+    source.usb(false, false);
+    tick(&ctx, &mut app);
+    let gone = &entries(&app).into_iter().last().unwrap();
+    let entry = &app.tabs.entries[app.tabs.index(gone.1).unwrap()];
+    assert_eq!(
+        paths(true, true, true).with(|| entry.title()),
+        "Variax 500 · disconnected"
+    );
+}
+
+#[test]
 fn unverified_guitar_firmware_warns_on_the_pod_and_opens_an_offline_guitar_tab() {
     let (ctx, mut app, source) = fixture();
     source.usb(true, false);

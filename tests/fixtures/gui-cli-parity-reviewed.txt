@@ -211,7 +211,7 @@ src/families/variax/editor/refresh.rs VariaxEditor::open_download_button Button:
 src/families/variax/editor/refresh.rs VariaxEditor::refresh_confirmation button*3 button_input*2
 src/families/variax/editor/slot_files.rs VariaxEditor::file_mode_actions Button::new*2
 src/families/variax/editor/slot_files.rs VariaxEditor::library_position ComboBox::from_id_salt button_input selectable_label
-src/families/variax/editor/slot_files.rs VariaxEditor::slot_file_actions Button::new button*2 button_input menu_button*2
+src/families/variax/editor/slot_files.rs VariaxEditor::slot_file_actions Button::new*2 button*2 button_input*2 menu_button*2
 src/families/variax/editor/slot_files.rs VariaxEditor::slot_replacement_dialog button*2 button_input*2
 src/families/variax/editor/slot_transfers.rs VariaxEditor::direct_transfer_dialog button*2 button_input*2
 src/families/variax/editor/slot_transfers.rs VariaxEditor::direct_transfer_menus Button::new*2 button_input*2 menu_button*2

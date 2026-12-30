@@ -261,6 +261,11 @@ impl<'a, L: Link> Session<'a, L> {
         }
     }
 
+    /// The identity read on this link belongs to a Variax 500/700.
+    pub fn variax_500_identified(&self) -> bool {
+        self.variax_500_identified
+    }
+
     /// Install one observer before receiving on this session. Keep the
     /// session across passive polling and request/reply transactions so the
     /// assembler and observation window follow the same byte stream. Call

@@ -1710,7 +1710,13 @@ impl VariaxEditor {
     ) {
         let viewport = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         if let Some(notice) = self.firmware_notice {
-            ui.colored_label(variax_workbench::ui::theme::AMBER, notice.message());
+            use variax_workbench::ui::theme;
+            let color = if notice.variax_500_editor_connected() {
+                theme::MUTED
+            } else {
+                theme::AMBER
+            };
+            ui.colored_label(color, notice.message());
         }
         #[cfg(feature = "usb")]
         if self.device_sync.stopped_after_store() {

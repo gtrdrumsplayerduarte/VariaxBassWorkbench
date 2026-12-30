@@ -6,7 +6,7 @@ This card is for a contributor using their own Variax 500 running firmware 3.10,
 
 In your own checkout, change only these local constants from `true` to `false`:
 
-- `VARIAX_500_WRITE_SELECTED_LOCKED` in `src/hardware_gates.rs` enables Write selected to device and the 500 editor library binding.
+- `VARIAX_500_WRITE_SELECTED_LOCKED` in `src/hardware_gates.rs` enables Write selected to device, Read unmodified from device and the 500 editor library binding.
 - `VARIAX_500_SYNC_LOCKED` in `src/hardware_gates.rs` enables Sync to device.
 - `VARIAX_500_BANK_NAMES_LOCKED` in `src/hardware_gates.rs` enables the bank-name read used to verify the restored Sync bank name. It also enables the separate **Write bank name to device** action.
 
@@ -14,7 +14,7 @@ Keep the shipped switch values unchanged. Do not open any other switch or hardwa
 
 ## Back up and choose test slots
 
-1. Start the app and verify that it identifies a Variax 500 at firmware 3.10. Use Device Check to make a **full library backup** into a fresh folder. Expect 60 of 60 presets and 12 of 12 bank names, with a complete verified result. Keep the folder and manifest unchanged.
+1. Start the app and verify that it identifies a Variax 500 at firmware 3.10. The guitar tab should read **Variax 500**, without **offline only**. Use Device Check to make a **full library backup** into a fresh folder. Expect 60 of 60 presets and 12 of 12 bank names, with a complete verified result. Keep the folder and manifest unchanged.
 2. Choose two unused or owner-approved test positions in the backup. Record each bank and position and the corresponding backup program file. Make sure you can restore each original from the verified backup before any store.
 3. In the editor, open the downloaded library and confirm that the selected test positions match the backup. Keep the selector and guitar controls still during each operation.
 
@@ -23,7 +23,7 @@ Stop before writing if the identity, firmware, backup count, verification, chose
 ## Write selected model
 
 1. Edit one test position in the editor with a small, recognizable change. Do not edit another position.
-2. Choose **Write to device** for that position. Verify the confirmation names the exact bank and position, then confirm the overwrite.
+2. Choose **Model actions → Write to device…** for that position. The same action is in the slot's right-click menu. Verify the confirmation names the exact bank and position, then confirm the overwrite.
 3. Wait for completion. Use **Read unmodified from device** for that same position. Confirm the editor now shows the stored model and the modified marker clears.
 4. Restore the original model from the backup. In the editor choose **New Variax file → Open backup folder as .vwb…**, select the verified backup folder, and let Workbench create the backup library file. Keep the edited test library open separately. In the backup library, use **Copy** on the original test position. Return to the edited test library and use **Paste** on the same position. Confirm the intended position is marked modified, then choose **Write to device** for that position and confirm the named overwrite.
 5. In the edited test library, choose **Read unmodified from device** for the restored position. Compare its model with the original position in the opened backup library and confirm the modified marker is clear before continuing.

@@ -3,6 +3,7 @@
 use crate::{
     cli_device::bass,
     identity_stage::{BRIDGE_VERSION, GUITAR_VERSION},
+    variax_device_sync::Variax500Paths,
 };
 use line6_devices::{
     family::{
@@ -140,6 +141,40 @@ impl FirmwareNotice {
                 || Action::ReadUnmodified.permits_500_bank_names())
     }
 
+    /// The editor is connected to this exact 500/700, not limited to files.
+    pub fn variax_500_editor_connected(self) -> bool {
+        self.variax_500_live_edit_allowed()
+            || self.variax_500_editor_library_allowed()
+            || self.variax_500_string_volume_allowed()
+    }
+
+    /// The editor paths open for this exact 500/700, in display order.
+    pub fn variax_500_editor_access(self) -> Option<String> {
+        if !self.variax_500_editor_connected() {
+            return None;
+        }
+        let paths = Variax500Paths::current();
+        Some(
+            [
+                (
+                    self.variax_500_live_edit_allowed(),
+                    "working-buffer live editing",
+                ),
+                (paths.write, "Write to device"),
+                (paths.sync, "Sync"),
+                (paths.bank_names, "bank names"),
+                (
+                    self.variax_500_string_volume_allowed(),
+                    "String Volume Setup",
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(open, name)| open.then_some(name))
+            .collect::<Vec<_>>()
+            .join(", "),
+        )
+    }
+
     pub fn device(self) -> Device {
         self.device
     }
@@ -164,7 +199,8 @@ impl FirmwareNotice {
             let firmware = self.reported_version().unwrap_or_default();
             if self.variax_500_editor_library_allowed() {
                 return format!(
-                    "Variax 500/700 firmware {firmware} recognized for editor library refresh."
+                    "Variax 500/700 firmware {firmware} connected: {}.",
+                    self.variax_500_editor_access().unwrap_or_default()
                 );
             }
             if self.variax_500_string_volume_allowed() {

@@ -953,7 +953,7 @@ fn scoped_sync_standalone_transcript_and_release_match_on_linux_and_windows() {
                 &AtomicBool::new(false),
                 Action::Sync,
                 false,
-                false,
+                Rows::of(&models, &[]),
                 |session| {
                     let report = sync_with_playback(
                         session,

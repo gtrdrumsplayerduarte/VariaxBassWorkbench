@@ -4,7 +4,7 @@ use crate::{
     cli_device::variax_sync::parse,
     document::EditorDocument,
     preset::PresetFile,
-    variax_device_sync::{Action, decode_model},
+    variax_device_sync::{Action, Rows, Variax500Paths, decode_model},
 };
 use line6_devices::family::variax::{
     Preset,
@@ -14,6 +14,11 @@ use std::path::Path as FilePath;
 
 use crate::cli_device::workflow::variax_sync::{Prepared, run, run_prepared};
 
+#[cfg(feature = "usb")]
+const BANKS_ONLY: Rows = Rows {
+    models: false,
+    banks: true,
+};
 const BRIDGE_ON: &[u8] = &[0xf0, 0, 1, 0x0c, 3, 0x23, 1, 0xf7];
 const BRIDGE_OFF: &[u8] = &[0xf0, 0, 1, 0x0c, 3, 0x23, 0, 0xf7];
 const HEADER: &[u8] = &[0xf0, 0, 1, 0x0c, 7, 0];
@@ -149,7 +154,7 @@ fn prepared_stores(request: &crate::cli_device::variax_sync::Request) -> Prepare
                     usize::from(target.position.bank()),
                     usize::from(target.position.slot()),
                 );
-                baselines.push((bank, slot, decode_model(&backup).unwrap()));
+                baselines.push((bank, slot, decode_model(&backup, 0x0007_0004).unwrap()));
                 image(target.model.name(), 2)
             })
             .collect(),
@@ -870,7 +875,7 @@ fn sync_preflight_skips_matching_models_and_rejects_tampered_restore_images() {
     let saved = image("Original", 1);
     let mut bundle = BundleFile::new_default_bundle().unwrap();
     bundle
-        .replace(2, 1, &decode_model(&saved).unwrap())
+        .replace(2, 1, &decode_model(&saved, 0x0007_0004).unwrap())
         .unwrap();
     std::fs::write(&request.draft, bundle.as_bytes()).unwrap();
 
@@ -1077,7 +1082,7 @@ fn variax_500_bank_names_use_the_shared_messages_and_timing_on_each_route() {
                     let identity = verify_on(link, ProductProfile::Variax600, &|| false)?;
                     assert!(procedures::is_variax_500_read_only_identity(&identity));
                     assert_eq!(
-                        action.check_identity(&identity, None, true).is_ok(),
+                        action.check_identity(&identity, None, BANKS_ONLY).is_ok(),
                         action.permits_500_bank_names()
                     );
                     let mut log = Quiet;
@@ -1111,5 +1116,382 @@ fn variax_500_bank_names_use_the_shared_messages_and_timing_on_each_route() {
             }
             assert_eq!(fake.closed.get(), 1);
         }
+    }
+}
+
+#[cfg(feature = "usb")]
+const OPEN_500: Variax500Paths = Variax500Paths {
+    write: true,
+    sync: true,
+    bank_names: true,
+};
+
+/// Opens for one 500 run: the PODxt Live bridge, when the route has one, and
+/// the guitar.
+#[cfg(feature = "usb")]
+fn opens(route: RouteClass) -> usize {
+    if route.is_variax_usb_interface() {
+        1
+    } else {
+        2
+    }
+}
+
+#[test]
+fn variax_500_rows_need_every_path_they_use() {
+    let rows = |models, banks| Rows { models, banks };
+    let paths = |write, sync, bank_names| Variax500Paths {
+        write,
+        sync,
+        bank_names,
+    };
+    for (paths, action, rows, admitted) in [
+        (
+            paths(false, false, false),
+            Action::ReadUnmodified,
+            rows(true, false),
+            false,
+        ),
+        (
+            paths(true, false, false),
+            Action::ReadUnmodified,
+            rows(true, false),
+            true,
+        ),
+        (
+            paths(false, true, false),
+            Action::ReadUnmodified,
+            rows(true, false),
+            true,
+        ),
+        (
+            paths(false, false, true),
+            Action::ReadUnmodified,
+            rows(true, false),
+            false,
+        ),
+        (
+            paths(false, false, true),
+            Action::ReadUnmodified,
+            rows(false, true),
+            true,
+        ),
+        (
+            paths(true, false, false),
+            Action::WriteSelected,
+            rows(true, true),
+            false,
+        ),
+        (
+            paths(true, false, true),
+            Action::WriteSelected,
+            rows(true, true),
+            true,
+        ),
+        (
+            paths(true, true, true),
+            Action::WriteSelected,
+            rows(false, false),
+            false,
+        ),
+        (
+            paths(false, true, false),
+            Action::WriteSelected,
+            rows(true, false),
+            false,
+        ),
+        (
+            paths(true, false, true),
+            Action::Sync,
+            rows(true, true),
+            false,
+        ),
+        (
+            paths(false, true, false),
+            Action::Sync,
+            rows(true, true),
+            true,
+        ),
+    ] {
+        assert_eq!(
+            paths.with(|| action.permits_500_rows(rows)),
+            admitted,
+            "{paths:?} {action:?} {rows:?}"
+        );
+    }
+    // Outside the test scope the shipped switches apply again.
+    assert_eq!(
+        Variax500Paths::current().write,
+        !crate::hardware_gates::VARIAX_500_WRITE_SELECTED_LOCKED
+    );
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn variax_500_write_stores_each_position_once_at_its_own_flash_index() {
+    let mut indices = std::collections::BTreeSet::new();
+    for preset in Preset::all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bank, slot) = (preset.bank().to_string(), preset.slot().to_string());
+        let request = request(
+            W::DeviceVariaxWrite,
+            tmp.path(),
+            &["--slot", &bank, &slot, "--yes", "--confirm"],
+        );
+        let prepared = prepared_stores(&request);
+        let script = operation_script(&prepared, &[true]);
+        let stores: Vec<_> = script
+            .iter()
+            .filter_map(|(bytes, _)| match bytes.as_slice() {
+                [0x61, index] => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stores.len(), 1, "one store for {preset:?}");
+        indices.insert(stores[0]);
+        let route = RouteClass::WindowsVariaxUsbInterface;
+        let fake = Fake {
+            guitar_500_route: Some(route),
+            guitar_script: RefCell::new(Some(route_script(script, route))),
+            ..Fake::default()
+        };
+        let report = OPEN_500
+            .with(|| {
+                run_prepared(
+                    &request,
+                    prepared,
+                    &trace(),
+                    || Ok(variax_route_fixture(route)),
+                    &fake,
+                )
+            })
+            .unwrap();
+        assert!(report.error.is_none(), "{preset:?}: {report:?}");
+        let row = report.units[0].variax_sync.as_ref().unwrap();
+        assert_eq!(row.verified, [(preset.bank(), preset.slot())]);
+        assert!(row.pending.is_empty());
+        assert_eq!(fake.closed.get(), 1);
+    }
+    assert_eq!(indices, (0..60).collect());
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn variax_500_multi_slot_write_stops_at_the_first_silent_store_on_each_route() {
+    for route in VARIAX_500_ROUTES {
+        for ack in [&[true, true, true][..], &[true, false][..]] {
+            let tmp = tempfile::tempdir().unwrap();
+            let request = request(
+                W::DeviceVariaxWrite,
+                tmp.path(),
+                &[
+                    "--slot",
+                    "2",
+                    "0",
+                    "--slot",
+                    "2",
+                    "1",
+                    "--slot",
+                    "2",
+                    "2",
+                    "--yes",
+                    "--confirm",
+                ],
+            );
+            let prepared = prepared_stores(&request);
+            let script = operation_script(&prepared, ack);
+            let fake = Fake {
+                guitar_500_route: Some(route),
+                guitar_script: RefCell::new(Some(route_script(script, route))),
+                ..Fake::default()
+            };
+            let report = OPEN_500
+                .with(|| {
+                    run_prepared(
+                        &request,
+                        prepared,
+                        &trace(),
+                        || Ok(variax_route_fixture(route)),
+                        &fake,
+                    )
+                })
+                .unwrap();
+            let row = report.units[0].variax_sync.as_ref().unwrap();
+            if ack.len() == 3 {
+                assert!(report.error.is_none(), "{route:?}: {report:?}");
+                assert_eq!(row.verified, [(2, 0), (2, 1), (2, 2)]);
+                assert!(row.pending.is_empty());
+            } else {
+                assert_eq!(report.units[0].state, State::SlotStateUnknown, "{route:?}");
+                assert_eq!(row.verified, [(2, 0)]);
+                assert_eq!(row.pending, [(2, 1), (2, 2)]);
+            }
+            assert_eq!(fake.closed.get(), opens(route), "{route:?}");
+        }
+    }
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn variax_500_read_unmodified_and_revert_save_500_models_to_a_new_copy() {
+    for route in VARIAX_500_ROUTES {
+        for command in [W::DeviceVariaxReadUnmodified, W::DeviceVariaxRevert] {
+            let tmp = tempfile::tempdir().unwrap();
+            let request = request(
+                command,
+                tmp.path(),
+                &["--slot", "2", "1", "--yes", "--confirm"],
+            );
+            let fake = || {
+                let mut script = Vec::new();
+                enter_block(&mut script);
+                read_script(&mut script, request.slots[0], &image("Original", 1));
+                leave_block(&mut script);
+                Fake {
+                    guitar_500_route: Some(route),
+                    guitar_script: RefCell::new(Some(route_script(script, route))),
+                    ..Default::default()
+                }
+            };
+            let invoke = |fake: &Fake| {
+                run(
+                    &request,
+                    &trace(),
+                    || Ok(variax_route_fixture(route)),
+                    fake,
+                    None,
+                )
+            };
+
+            let read = fake();
+            let draft = std::fs::read(&request.draft).unwrap();
+            let report = OPEN_500.with(|| invoke(&read));
+            assert!(report.error.is_none(), "{route:?}: {report:?}");
+            assert_eq!(read.closed.get(), opens(route));
+            let copy = EditorDocument::open(&request.destination).unwrap();
+            let model = &copy.banks().unwrap()[2].presets()[1];
+            assert_eq!(model.name(), "Original");
+            assert_eq!(model.device_id(), 0x0007_0000, "{route:?}");
+            assert_eq!(copy.banks().unwrap()[2].presets()[0].name(), "Draft 0");
+            assert_eq!(std::fs::read(&request.draft).unwrap(), draft);
+
+            // An existing copy is never replaced.
+            let saved = std::fs::read(&request.destination).unwrap();
+            let unused = Fake::default();
+            let refused = OPEN_500.with(|| invoke(&unused));
+            assert!(refused.error.unwrap().contains("Choose a new output path"));
+            assert!(unused.opened.borrow().is_empty());
+            assert_eq!(std::fs::read(&request.destination).unwrap(), saved);
+
+            // A failed checked release publishes nothing.
+            std::fs::remove_file(&request.destination).unwrap();
+            let mut broken = fake();
+            broken.release_fails = Some(ProductProfile::Variax600);
+            let failed = OPEN_500.with(|| invoke(&broken));
+            assert_eq!(failed.units[0].state, State::CleanupFailed);
+            assert!(!request.destination.exists());
+        }
+    }
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn a_sync_baseline_from_another_variax_is_refused_before_any_store() {
+    let route = RouteClass::WindowsVariaxUsbInterface;
+    let tmp = tempfile::tempdir().unwrap();
+    let request = request(
+        W::DeviceVariaxSync,
+        tmp.path(),
+        &["--slot", "2", "0", "--yes", "--confirm"],
+    );
+    for (baseline, admitted) in [(0x0007_0004, false), (0x0007_0000, true)] {
+        let mut prepared = prepared_stores(&request);
+        prepared.baseline_product = Some(baseline);
+        let script = if admitted {
+            route_script(operation_script(&prepared, &[true]), route)
+        } else {
+            Vec::new()
+        };
+        let fake = Fake {
+            guitar_500_route: Some(route),
+            guitar_script: RefCell::new(Some(script)),
+            ..Fake::default()
+        };
+        let report = OPEN_500
+            .with(|| {
+                run_prepared(
+                    &request,
+                    prepared,
+                    &trace(),
+                    || Ok(variax_route_fixture(route)),
+                    &fake,
+                )
+            })
+            .unwrap();
+        assert_eq!(report.error.is_none(), admitted, "{report:?}");
+        if !admitted {
+            assert!(
+                report.units[0]
+                    .detail
+                    .as_deref()
+                    .unwrap()
+                    .contains("another Variax model")
+            );
+        }
+        assert_eq!(fake.closed.get(), 1);
+    }
+}
+
+#[cfg(feature = "usb")]
+#[test]
+fn variax_500_sync_command_stores_one_bank_name_and_its_preset() {
+    for route in VARIAX_500_ROUTES {
+        let tmp = tempfile::tempdir().unwrap();
+        let request = request(
+            W::DeviceVariaxSync,
+            tmp.path(),
+            &["--slot", "2", "0", "--bank", "2", "--yes", "--confirm"],
+        );
+        let prepared = prepared_stores(&request);
+        let name = prepared.document.banks().unwrap()[2].name.clone();
+        let mut name_frame = [0; 19];
+        name_frame[0] = 0x6c;
+        name_frame[1..1 + name.len()].copy_from_slice(name.as_bytes());
+        let position = prepared.targets[0].position;
+        let mut script = Vec::new();
+        enter_block(&mut script);
+        script.push((
+            vec![0xc0, Preset::new(2, 0).unwrap().program_number()],
+            None,
+        ));
+        wrapped(&mut script, &name_frame);
+        store_script(
+            &mut script,
+            position,
+            &prepared.stores.as_ref().unwrap()[0],
+            true,
+        );
+        leave_block(&mut script);
+        let fake = Fake {
+            guitar_500_route: Some(route),
+            guitar_script: RefCell::new(Some(route_script(script, route))),
+            ..Fake::default()
+        };
+        let report = OPEN_500
+            .with(|| {
+                run_prepared(
+                    &request,
+                    prepared,
+                    &trace(),
+                    || Ok(variax_route_fixture(route)),
+                    &fake,
+                )
+            })
+            .unwrap();
+        assert!(report.error.is_none(), "{route:?}: {report:?}");
+        let row = report.units[0].variax_sync.as_ref().unwrap();
+        assert_eq!(row.verified, [(2, 0)]);
+        assert!(row.pending.is_empty());
+        assert_eq!(fake.closed.get(), opens(route));
     }
 }

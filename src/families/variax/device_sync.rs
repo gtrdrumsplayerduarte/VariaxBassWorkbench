@@ -17,6 +17,67 @@ pub enum Action {
     ReadUnmodified,
 }
 
+/// The kinds of stored items one library action touches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rows {
+    pub models: bool,
+    pub banks: bool,
+}
+
+impl Rows {
+    pub fn of(models: &[Target], banks: &[BankTarget]) -> Self {
+        Self {
+            models: !models.is_empty(),
+            banks: !banks.is_empty(),
+        }
+    }
+}
+
+/// The 500/700 store paths open in this build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Variax500Paths {
+    pub write: bool,
+    pub sync: bool,
+    pub bank_names: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_PATHS: std::cell::Cell<Option<Variax500Paths>> =
+        const { std::cell::Cell::new(None) };
+}
+
+impl Variax500Paths {
+    pub fn current() -> Self {
+        #[cfg(test)]
+        if let Some(paths) = TEST_PATHS.get() {
+            return paths;
+        }
+        use crate::hardware_gates::{
+            VARIAX_500_BANK_NAMES_LOCKED, VARIAX_500_SYNC_LOCKED, VARIAX_500_WRITE_SELECTED_LOCKED,
+        };
+        Self {
+            write: !VARIAX_500_WRITE_SELECTED_LOCKED,
+            sync: !VARIAX_500_SYNC_LOCKED,
+            bank_names: !VARIAX_500_BANK_NAMES_LOCKED,
+        }
+    }
+
+    /// Exercise the code behind the closed switches on this test thread.
+    /// The switch constants and every shipped build keep their values.
+    #[cfg(test)]
+    pub fn with<T>(self, run: impl FnOnce() -> T) -> T {
+        struct Restore(Option<Variax500Paths>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                TEST_PATHS.set(self.0);
+            }
+        }
+        let _restore = Restore(TEST_PATHS.replace(Some(self)));
+        run()
+    }
+}
+
 impl Action {
     pub fn command(self) -> super::diagnostics::Command {
         use super::diagnostics::Command;
@@ -40,31 +101,41 @@ impl Action {
     }
 
     pub fn permits_500_bank_names(self) -> bool {
-        !crate::hardware_gates::VARIAX_500_BANK_NAMES_LOCKED
+        Variax500Paths::current().bank_names
             && matches!(self, Self::WriteSelected | Self::ReadUnmodified)
     }
 
+    /// Whether this action may touch stored models on a 500/700. Read
+    /// unmodified reads back what Write to device and Sync stored, so it
+    /// follows those two paths. Workbench 1.75 runs the same command on every
+    /// electric Variax.
     pub fn permits_500(self) -> bool {
-        use crate::hardware_gates::{VARIAX_500_SYNC_LOCKED, VARIAX_500_WRITE_SELECTED_LOCKED};
+        let paths = Variax500Paths::current();
         match self {
-            Self::WriteSelected => !VARIAX_500_WRITE_SELECTED_LOCKED,
-            Self::Sync => !VARIAX_500_SYNC_LOCKED,
-            Self::ReadUnmodified => false,
+            Self::WriteSelected => paths.write,
+            Self::Sync => paths.sync,
+            Self::ReadUnmodified => paths.write || paths.sync,
         }
+    }
+
+    /// Whether this action may touch every selected row on a 500/700. Sync
+    /// covers its own bank names; the other actions need the bank-name path.
+    pub fn permits_500_rows(self, rows: Rows) -> bool {
+        if self == Self::Sync {
+            return self.permits_500();
+        }
+        (rows.models || rows.banks)
+            && (!rows.models || self.permits_500())
+            && (!rows.banks || self.permits_500_bank_names())
     }
 
     pub fn check_identity(
         self,
         identity: &line6_devices::identity::Identity,
         expected_500: Option<bool>,
-        bank_names_only: bool,
+        rows: Rows,
     ) -> Result<(), String> {
-        let admits_500 = if bank_names_only && self != Self::Sync {
-            self.permits_500_bank_names()
-        } else {
-            self.permits_500()
-        };
-        check_editor_identity(identity, expected_500, admits_500)
+        check_editor_identity(identity, expected_500, self.permits_500_rows(rows))
     }
 
     pub fn writes(self) -> bool {
@@ -140,11 +211,26 @@ pub struct Report {
     pub store_unknown: bool,
 }
 
+/// The file product of a model read from an identified electric Variax.
+pub const fn electric_product(variax_500: bool) -> u32 {
+    if variax_500 { 0x0007_0000 } else { 0x0007_0004 }
+}
+
+/// A model read from a Variax 300/600.
 pub fn model_from_metadata(
     metadata: line6_devices::family::variax::PresetMetadata,
 ) -> Result<PresetFile, String> {
+    electric_model_from_metadata(metadata, electric_product(false))
+}
+
+/// A model read from the electric Variax of this file product. A model from a
+/// 500/700 keeps that product, like the rest of its downloaded library.
+pub fn electric_model_from_metadata(
+    metadata: line6_devices::family::variax::PresetMetadata,
+    product_id: u32,
+) -> Result<PresetFile, String> {
     let metadata = crate::PresetMetadata::from_bytes(metadata.raw)?;
-    PresetFile::from_metadata(&metadata, 0x0007_0004, 0x0310_0000)
+    PresetFile::from_metadata(&metadata, product_id, 0x0310_0000)
 }
 
 #[cfg(any(
