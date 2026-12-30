@@ -2,7 +2,9 @@ use std::time::Instant;
 
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Stroke, StrokeKind, vec2};
 
-use super::{Attachment, Connections, Detection, LibraryStatus, ReconnectStatus, Row, Status};
+use super::{
+    Attachment, BassReadAction, Connections, Detection, LibraryStatus, ReconnectStatus, Row, Status,
+};
 use crate::session_log::ConnectionCardState as Card;
 use crate::ui::theme;
 
@@ -22,6 +24,7 @@ pub enum Action {
     SkipDownload(Attachment),
     OpenZadig,
     ShowDriverRestore,
+    BassRead(Attachment, BassReadAction),
 }
 
 pub struct HomeRecovery {
@@ -263,6 +266,11 @@ pub fn show_home(
                                         .is_some_and(|row| row.status == Status::Starting)
                                     {
                                         "PODxt Live is still starting."
+                                    } else if pending.is_some_and(|row| {
+                                        !row.presence_uncertain
+                                            && matches!(row.status, Status::ReadOnly(_))
+                                    }) {
+                                        "Read-only device access"
                                     } else if family.id == "variax" && !recovery.is_empty() {
                                         "Guitar disconnected"
                                     } else if pending.is_some() {
@@ -716,6 +724,7 @@ fn device_row(
                             && matches!(
                                 row.status,
                                 Status::Connected
+                                    | Status::ReadOnly(_)
                                     | Status::Unsupported
                                     | Status::Consent(_)
                                     | Status::Skipped(_)
@@ -822,7 +831,11 @@ fn row_status(ui: &mut egui::Ui, row: &Row, can_open_editor: bool) -> Option<Act
         Status::ReadOnly(label) => {
             status_label(ui, row, Card::Connected, "Read-only device access");
             ui.label(label);
-            return offline_editor(ui, row);
+            let read = row.bass_reads.as_ref().and_then(|reads| {
+                super::bass_reads::card(ui, reads)
+                    .map(|action| Action::BassRead(row.attachment, action))
+            });
+            return offline_editor(ui, row).or(read);
         }
         Status::UnverifiedFirmware(reason) => {
             status_label(
@@ -965,7 +978,7 @@ fn offline_editor(ui: &mut egui::Ui, row: &Row) -> Option<Action> {
         .then_some(Action::OpenOfflineEditor(editor))
 }
 
-fn action_button(label: &str) -> egui::Button<'_> {
+pub(super) fn action_button(label: &str) -> egui::Button<'_> {
     egui::Button::new(label).min_size(vec2(theme::TARGET, theme::TARGET))
 }
 

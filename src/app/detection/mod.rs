@@ -1024,7 +1024,7 @@ impl Bridge {
                         };
                     }
                     Guitar::Unverified(reply) => {
-                        self.guitar_attention = !reply.notice.read_only_profile();
+                        self.guitar_attention = !reply.notice.recognized_read_only();
                         self.guitar_verification_uncertain = false;
                         if reply.is_variax {
                             self.remember_guitar(
@@ -1035,7 +1035,7 @@ impl Bridge {
                             self.guitar = None;
                         }
                         self.firmware_warning = Some(reply.notice);
-                        self.status = if reply.notice.read_only_profile() {
+                        self.status = if reply.notice.recognized_read_only() {
                             reply.notice.message()
                         } else if mac {
                             "Variax identity reply unverified on PODxt Live interface 1. USB release completed.".into()

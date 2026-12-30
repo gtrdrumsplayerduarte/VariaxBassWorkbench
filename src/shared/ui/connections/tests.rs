@@ -1229,3 +1229,69 @@ fn driver_setup_keeps_the_restore_guide_once_every_connection_has_winusb() {
         Some(Action::ShowDriverRestore)
     );
 }
+
+#[test]
+fn bass_read_card_routes_reads_and_cancel_and_keeps_offline_editing() {
+    use super::{BassReadAction, BassReads, Stopping};
+    use line6_devices::family::variax::bass::Read as BassRead;
+
+    let mut screen = Screen::new();
+    let c = &mut screen.connections;
+    c.detection(Detection::Complete);
+    c.arrived(GUITAR, guitar(None));
+    c.verified(GUITAR, Verification::ReadOnly("Reads only.".into()));
+    let reads = |enabled, running, result| {
+        vec![(
+            GUITAR,
+            BassReads {
+                enabled,
+                running,
+                result,
+            },
+        )]
+    };
+
+    c.set_bass_reads(reads(true, None, None));
+    screen.draw(vec![]);
+    let output = screen.draw(vec![]);
+    text_shape(&output, "Read-only device access");
+    text_shape(&output, "Open offline editor");
+    for (label, read) in [
+        ("Read active buffer…", BassRead::Current),
+        ("Read all slots…", BassRead::AllSlots),
+    ] {
+        screen.click_text(label);
+        assert_eq!(
+            screen.action,
+            Some(Action::BassRead(GUITAR, BassReadAction::Read(read)))
+        );
+    }
+
+    screen
+        .connections
+        .set_bass_reads(reads(false, Some(Stopping(false)), None));
+    screen.click_text("Read all slots…");
+    assert_eq!(screen.action, None, "a second read cannot start");
+    screen.click_text("Cancel bass read");
+    assert_eq!(
+        screen.action,
+        Some(Action::BassRead(GUITAR, BassReadAction::Cancel))
+    );
+    screen
+        .connections
+        .set_bass_reads(reads(false, Some(Stopping(true)), None));
+    screen.click_text("Cancel bass read");
+    assert_eq!(screen.action, None, "one stop request is enough");
+
+    screen.connections.set_bass_reads(reads(
+        true,
+        None,
+        Some(Ok("Saved 48 Variax Bass blocks.".into())),
+    ));
+    let output = screen.draw(vec![]);
+    text_shape(&output, "Saved 48 Variax Bass blocks.");
+
+    screen.connections.set_bass_reads(Vec::new());
+    let output = screen.draw(vec![]);
+    assert_eq!(home_text_count(&output, "Read all slots…"), 0);
+}

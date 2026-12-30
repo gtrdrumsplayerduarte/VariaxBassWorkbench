@@ -7,8 +7,6 @@ src/app/detection/variax_companion.rs Dispatch::serve field:changed*2
 src/app/detection/variax_companion.rs Dispatch::stop field:changed
 src/app/detection/variax_companion.rs Dispatch::submit field:changed
 src/app/detection/variax_companion.rs Dispatch::withhold_guitar_verification field:changed
-src/app/shell/bass_reads.rs Workbench::bass_read_button button_input
-src/app/shell/bass_reads.rs Workbench::show_bass_reads button_input menu_button
 src/app/shell/detect.rs Workbench::detect_button clicked
 src/app/shell/detect.rs Workbench::detect_dialog clicked*2 should_close
 src/app/shell/detect.rs detect_choice Button::new

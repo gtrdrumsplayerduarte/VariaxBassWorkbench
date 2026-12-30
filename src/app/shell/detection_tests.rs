@@ -1460,6 +1460,165 @@ fn bass_gui_read_controls_route_to_fresh_file_pickers_and_cancel_offline() {
     assert_eq!(source.0.borrow().completed.len(), completed);
 }
 
+/// A connected Bass 705 beside its PODxt Live, with no result pending.
+fn connected_bass() -> (egui::Context, Workbench, FakePresence) {
+    let (ctx, mut app, source) = fixture();
+    app.startup_connection = true;
+    source.usb(true, false);
+    tick(&ctx, &mut app);
+    let parent = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+    source.finish(parent, unverified_bass());
+    tick(&ctx, &mut app);
+    (ctx, app, source)
+}
+
+fn bass_label_count(shapes: &[egui::epaint::ClippedShape], expected: &str) -> usize {
+    fn count(shape: &egui::Shape, expected: &str) -> usize {
+        match shape {
+            egui::Shape::Text(text) => usize::from(text.galley.text() == expected),
+            egui::Shape::Vec(shapes) => shapes.iter().map(|shape| count(shape, expected)).sum(),
+            _ => 0,
+        }
+    }
+    shapes
+        .iter()
+        .map(|shape| count(&shape.shape, expected))
+        .sum()
+}
+
+const BASS_READS: [&str; 3] = ["Read active buffer…", "Read one slot…", "Read all slots…"];
+
+#[test]
+fn bass_connection_screen_offers_its_reads_before_entering_the_workbench() {
+    let (ctx, mut app, source) = connected_bass();
+    let completed = source.0.borrow().completed.len();
+    let view = frame(&ctx, &mut app, vec![]);
+    assert!(app.startup_connection);
+    for label in ["Variax Bass 705 Connected", "Read-only device access"]
+        .into_iter()
+        .chain(BASS_READS)
+    {
+        assert!(has_label(&view.shapes, label), "missing {label}");
+    }
+    for stale in [
+        "Unverified firmware",
+        "Unverified firmware · offline editing",
+    ] {
+        assert!(!has_label(&view.shapes, stale), "still shows {stale}");
+    }
+
+    // Cancelling the file picker reads nothing and stays on this screen.
+    app.dialogs = Box::new(FakeDialogs {
+        save: [None, None, None].into(),
+        ..Default::default()
+    });
+    click_sync_label(&ctx, &mut app, "Read active buffer…");
+    frame(&ctx, &mut app, vec![]);
+    assert!(!app.picker.is_open());
+    click_sync_label(&ctx, &mut app, "Read one slot…");
+    click_sync_label(&ctx, &mut app, "U1 green");
+    frame(&ctx, &mut app, vec![]);
+    assert!(!app.picker.is_open());
+    click_sync_label(&ctx, &mut app, "Read all slots…");
+    frame(&ctx, &mut app, vec![]);
+    assert!(!app.picker.is_open());
+    assert!(app.bass_read_job.is_none());
+    assert!(app.bass_read_result.is_none());
+    assert!(app.startup_connection);
+
+    // A refused destination reports on the card without leaving the screen.
+    let directory = tempfile::tempdir().unwrap();
+    let existing = directory.path().join("existing.json");
+    fs::write(&existing, b"keep this capture").unwrap();
+    app.dialogs = Box::new(FakeDialogs {
+        save: [Some(existing.clone())].into(),
+        ..Default::default()
+    });
+    click_sync_label(&ctx, &mut app, "Read active buffer…");
+    for _ in 0..1000 {
+        frame(&ctx, &mut app, vec![]);
+        if app.bass_read_result.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let refused = frame(&ctx, &mut app, vec![]);
+    assert!(has_label(
+        &refused.shapes,
+        "Choose a new file for the Variax Bass capture."
+    ));
+    assert_eq!(fs::read(&existing).unwrap(), b"keep this capture");
+    assert!(app.startup_connection);
+    assert_eq!(source.0.borrow().completed.len(), completed);
+}
+
+#[test]
+fn bass_reads_follow_the_bass_from_the_connection_window_to_home_and_away() {
+    let (ctx, mut app, source) = connected_bass();
+    app.startup_connection = false;
+    app.tabs.active = None;
+    // Home and the connection window each carry the controls. The window's
+    // first pass only measures it.
+    frame(&ctx, &mut app, vec![]);
+    let both = frame(&ctx, &mut app, vec![]);
+    for label in BASS_READS {
+        assert_eq!(bass_label_count(&both.shapes, label), 2, "{label}");
+    }
+    app.connections.dismiss();
+    let home = frame(&ctx, &mut app, vec![]);
+    for label in BASS_READS {
+        assert_eq!(bass_label_count(&home.shapes, label), 1, "{label}");
+    }
+    assert!(has_label(&home.shapes, "Read-only device access"));
+    assert!(!has_label(&home.shapes, "Connection not verified"));
+
+    let bass = entries(&app)
+        .into_iter()
+        .find(|(family, _, _)| *family == "variax")
+        .expect("simulated Bass connection")
+        .2;
+    assert_eq!(bass.status(), "Variax Bass 705 · read-only device access");
+    assert!(bass.verified_attachment().is_none());
+    assert!(
+        app.tabs
+            .entries
+            .iter()
+            .any(|entry| entry.title() == "Variax Bass 705 · read-only")
+    );
+
+    source.usb(false, false);
+    tick(&ctx, &mut app);
+    let gone = frame(&ctx, &mut app, vec![]);
+    for label in BASS_READS {
+        assert!(!has_label(&gone.shapes, label), "{label} after unplugging");
+    }
+}
+
+#[test]
+fn an_unrecognized_guitar_gets_no_bass_reads_on_the_connection_screen() {
+    let (ctx, mut app, source) = fixture();
+    app.startup_connection = true;
+    source.usb(true, false);
+    tick(&ctx, &mut app);
+    let parent = app.detection.as_ref().unwrap().attachment_key("8-2.1");
+    let mut reply = variax_workbench::identity_stage::guitar_reply();
+    reply[12..16].copy_from_slice(b"0309");
+    let identity = line6_devices::identity::Identity::parse(&reply).unwrap();
+    source.finish(
+        parent,
+        SimulatedGuitar::Unverified(
+            variax_workbench::identity_stage::UnverifiedGuitarReply::from_identity(&identity)
+                .unwrap(),
+        ),
+    );
+    tick(&ctx, &mut app);
+    let view = frame(&ctx, &mut app, vec![]);
+    assert!(has_label(&view.shapes, "Unverified firmware"));
+    for label in BASS_READS {
+        assert!(!has_label(&view.shapes, label), "{label}");
+    }
+}
+
 #[test]
 fn variax_500_read_only_identity_offers_backup_without_granting_editor_control() {
     let (ctx, mut app, source) = fixture();

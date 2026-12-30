@@ -459,6 +459,7 @@ struct Workbench {
     // Present only while the shared slot belongs to a logged shell command.
     shell_picker: Option<shell::ShellInvocation>,
     bass_read_job: Option<shell::BassReadJob>,
+    bass_read_result: Option<shell::BassReadResult>,
     help: bool,
     editor_chrome: shell::EditorChrome,
     session_log_panel: shell::SessionLogPanel,

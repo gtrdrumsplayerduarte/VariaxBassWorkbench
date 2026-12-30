@@ -80,8 +80,14 @@ Linux, Variax 600 firmware 3.10 through PODxt Live firmware 3.01:
   standalone Variax USB Interface with WinUSB) through the CLI. The 48 blocks
   covered slots 40–6F with valid checksums; factory slots 58–6F matched the
   2.01 .vxf model blocks word for word. The same three read paths are available
-  in the app window and CLI. The GUI read path remains untested on hardware;
-  offline GUI tests check all three controls, picker cancellation, read
+  in the app window and CLI. A recognized Bass shows "Read-only device access"
+  and its read buttons on the startup Device connections screen, in the
+  connection window and on Home. The contributor confirmed these reads in the
+  app window on the same Bass 705 setup, from the startup screen and from Home:
+  both 48-slot captures matched each other and the earlier captures byte for
+  byte, and a cancelled read recovered after a power cycle. The repeated read
+  after an invalid reply, the connection window and the Bass 700 remain
+  untested on hardware. Offline GUI tests check the controls in each place, picker cancellation, read
   progress, worker cancellation and preservation of an existing output file.
   The contributor procedure is the [GUI read-only test card](test-cards/variax-bass-gui-read-test-card.md).
   Fake protocol transcripts cover both members, wrong identity, short reply,

@@ -7,7 +7,7 @@ use variax_workbench::{
 };
 
 mod bass_reads;
-pub(super) use bass_reads::BassReadJob;
+pub(super) use bass_reads::{BassReadJob, BassReadResult};
 mod connection_inventory;
 mod detect;
 mod device_check_stage;
@@ -136,6 +136,7 @@ impl Workbench {
             picker: Picker::default(),
             shell_picker: None,
             bass_read_job: None,
+            bass_read_result: None,
             help: false,
             editor_chrome: EditorChrome::default(),
             session_log_panel: SessionLogPanel::new(),
@@ -1332,6 +1333,7 @@ impl Workbench {
         }
         if self.startup_connection {
             self.shell_quit_input(ctx);
+            self.offer_bass_reads();
             let action = connections::show_startup(
                 ctx,
                 &mut self.connections,
@@ -1341,6 +1343,8 @@ impl Workbench {
             );
             self.apply_connection_action(action, ctx);
             self.pending_dialog(ctx);
+            self.poll_picker(ctx);
+            self.poll_bass_read(ctx);
             return;
         }
         self.frame_count += 1;
@@ -1995,6 +1999,7 @@ impl Workbench {
     fn connection_window(&mut self, ctx: &egui::Context) {
         let guitar_offers: Vec<_> = self.guitar_editor_offers().map(|(row, _)| row).collect();
         self.connections.set_guitar_editor_offers(&guitar_offers);
+        self.offer_bass_reads();
         let was_hidden = self.connections.progress_hidden();
         let mut closed = false;
         let action = connections::show_observing_close(
@@ -2098,6 +2103,11 @@ impl Workbench {
             Action::EnterWorkbench => {}
             Action::RetryDetection => self.retry_detection(ctx),
             Action::OpenZadig => self.open_zadig(),
+            Action::BassRead(attachment, action) => {
+                if let Some(key) = self.connection_key(attachment) {
+                    self.bass_read_action(ctx, action, &key.attachment);
+                }
+            }
             Action::ShowDriverRestore => {
                 self.shell_invocation(ShellAction::ShowDriverRestore, ShellInput::Button, "")
                     .record(Disposition::Applied);

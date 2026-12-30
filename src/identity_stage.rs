@@ -1080,7 +1080,7 @@ mod tests {
     #[test]
     fn the_existing_exchange_distinguishes_unknown_variax_models_from_bridge_replies() {
         let mut unknown_variax = guitar_reply();
-        unknown_variax[10] = 2;
+        unknown_variax[10] = 1;
         for (frame, is_variax) in [(unknown_variax, true), (bridge_reply(), false)] {
             let mut transport = ScriptedIdentity::new([frame]);
             let exchange = run_discovery_exchange(&mut transport, &AtomicBool::new(false));

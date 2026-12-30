@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use crate::session_log::{ConnectionCardState, Endpoint, Operation};
 
+mod bass_reads;
 mod view;
+pub use bass_reads::{BassReadAction, BassReads, Stopping, bass_read_controls, bass_read_progress};
 pub use view::{
     Action, HomeFamily, HomeRecovery, show, show_home, show_home_connections, show_observing_close,
     show_startup, show_supported,
@@ -150,6 +152,7 @@ struct Row {
     recovery: Option<Recovery>,
     offer_guitar_editor: bool,
     offer_identity_retry: bool,
+    bass_reads: Option<BassReads>,
     shown: bool,
     status_trace: Operation,
     last_drawn_status: Cell<Option<ConnectionCardState>>,
@@ -285,6 +288,7 @@ impl Connections {
             recovery,
             offer_guitar_editor: false,
             offer_identity_retry: false,
+            bass_reads: None,
             shown: true,
             status_trace: Operation::begin(Endpoint::Workbench),
             last_drawn_status: Cell::new(None),
@@ -814,6 +818,16 @@ impl Connections {
     pub fn set_guitar_editor_offers(&mut self, offers: &[Attachment]) {
         for row in &mut self.rows {
             row.offer_guitar_editor = offers.contains(&row.attachment);
+        }
+    }
+
+    /// Read controls for each connected Variax Bass; other rows show none.
+    pub fn set_bass_reads(&mut self, mut reads: Vec<(Attachment, BassReads)>) {
+        for row in &mut self.rows {
+            row.bass_reads = reads
+                .iter()
+                .position(|(attachment, _)| *attachment == row.attachment)
+                .map(|index| reads.swap_remove(index).1);
         }
     }
 
