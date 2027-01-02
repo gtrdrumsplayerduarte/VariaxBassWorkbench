@@ -69,7 +69,8 @@ and one active-buffer read held it.
 
 `28`, `15` and `40` change the sound at once, `44 7F` shows the new values, the
 stored slot does not change and a program change restores the sound
-(confirmed). The bass sends no reply. They do not update the checksum word,
+(confirmed). The bass sends no reply, and a message cut before its last word
+leaves it waiting: it stops answering until a power cycle (confirmed). They do not update the checksum word,
 but saving on the bass recomputes it and stores whatever is in RAM (code).
 `45` is not a live edit: with a wrong checksum the sound is heard for about a
 second before the bass reloads the current program (confirmed). No RAM-only

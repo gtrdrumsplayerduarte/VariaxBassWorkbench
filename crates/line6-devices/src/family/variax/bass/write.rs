@@ -27,6 +27,8 @@ const FIRMWARE: [u8; 4] = *b"0201";
 const STORE_ACK: Duration = Duration::from_secs(15);
 /// The bass reloads its current program from flash after the reply.
 const STORE_SETTLE: Duration = Duration::from_millis(1500);
+/// Margin for the interface's own buffer after a live edit.
+const LIVE_SETTLE: Duration = Duration::from_millis(300);
 const STORED: u8 = 0x71;
 const REJECTED: u8 = 0x72;
 const NOT_SENT: &str = "Nothing was sent to the bass.";
@@ -219,8 +221,15 @@ pub fn store_block<L: Link>(
     Ok(())
 }
 
-/// Replace one part of the active model in RAM. The bass sends no reply. The
-/// stored slot stays as it was, and a program change restores the sound.
+/// Replace one part of the active model in RAM. The stored slot stays as it
+/// was, and a program change restores the sound.
+///
+/// The bass sends no reply to the edit, and USB accepts the message faster
+/// than the 31250 baud link to the bass carries it. Releasing the interface
+/// at once cut the end of the message on a real Bass 705, which then waited
+/// for the missing words and stopped answering. So keep the link open for the
+/// whole transmission and then ask for the identity: the bass answers only
+/// after it has taken the edit.
 pub fn send_live<L: Link>(
     session: &mut Session<L>,
     part: LivePart,
@@ -229,7 +238,21 @@ pub fn send_live<L: Link>(
 ) -> Result<(), String> {
     let request = Live::new(part, block)?;
     admit(session, &[Operation::VariaxEditBufferWrite], &stopping)?;
-    stream(session, request).map_err(|error| format!("{error} {INTERRUPTED}"))
+    stream(session, request).map_err(|error| format!("{error} {INTERRUPTED}"))?;
+    session
+        .link
+        .pause(transmission(request.bytes().len()) + LIVE_SETTLE);
+    identify_if_present_cancellable(session, None, &|| false)
+        .and_then(|answer| {
+            answer.ok_or_else(|| "The bass did not answer after the live edit.".into())
+        })
+        .map_err(|error| format!("{error} {INTERRUPTED}"))?;
+    Ok(())
+}
+
+/// Ten bits per byte at the MIDI rate of 31250 baud.
+const fn transmission(bytes: usize) -> Duration {
+    Duration::from_micros(bytes as u64 * 320)
 }
 
 fn stream<L: Link>(session: &mut Session<L>, request: impl Request) -> Result<(), String> {

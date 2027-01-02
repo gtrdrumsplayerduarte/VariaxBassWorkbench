@@ -284,15 +284,22 @@ fn live_edits_send_only_their_own_words() {
             let mut expected = vec![0xf0, 0, 1, 0x0c, 7, 0, opcode];
             expected.extend(payload);
             expected.push(0xf7);
-            let mut fake = Fake::new(route, vec![bass()]);
-            let mut log = Quiet;
-            let mut session = Session::new(&mut fake, &LIVE, &mut log);
-            send_live(&mut session, part, &block, || false).unwrap();
-            assert_eq!(
-                fake.messages,
-                [identity::REQUEST.to_vec(), expected],
-                "{route:?} {part:?}"
-            );
+            let request = identity::REQUEST.to_vec();
+            let sent = [request.clone(), expected.clone(), request];
+            // The bass must still be there after the edit has reached it.
+            for after in [bass(), None] {
+                let mut fake = Fake::new(route, vec![bass(), None, after.clone()]);
+                let mut log = Quiet;
+                let mut session = Session::new(&mut fake, &LIVE, &mut log);
+                let result = send_live(&mut session, part, &block, || false);
+                assert_eq!(fake.messages[..3], sent, "{route:?} {part:?}");
+                let on_the_wire = Duration::from_micros(320 * expected.len() as u64);
+                assert!(fake.sent_at[2] - fake.sent_at[1] > on_the_wire);
+                match after {
+                    Some(_) => result.unwrap(),
+                    None => assert!(result.unwrap_err().contains("off and on")),
+                }
+            }
         }
     }
     assert_eq!(LIVE_ENABLES & LOCKING_ENABLE, 0);
