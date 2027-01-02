@@ -4,7 +4,7 @@ use super::{BassBlock, BassSlot, HEADER, INTERRUPTED, block_words, read_request}
 use crate::{
     family::variax::{IDENTITY_FAMILY, identify_if_present_cancellable},
     gate::Operation,
-    session::{Link, Path, Request, Session, Wait},
+    session::{IdentityInput, Link, POLL, Path, Request, Session, Wait},
 };
 use std::time::Duration;
 
@@ -12,6 +12,12 @@ const REPLY_WINDOW: Duration = Duration::from_secs(10);
 /// Reads of one block before a complete but invalid reply is reported.
 const ATTEMPTS: usize = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(500);
+/// A real Bass 705 sometimes misses the first identity request on a new link.
+pub(super) const IDENTITY_RETRY: Option<Duration> = Some(Duration::from_millis(500));
+/// Silence that ends the rest of a reply after a cleared input stall, and the
+/// longest time to wait for it. One reply takes about 2.5 s.
+const DRAIN_QUIET: Duration = Duration::from_millis(500);
+const DRAIN_LIMIT: Duration = Duration::from_secs(10);
 const INVALID: &str = "The same read failed three times. Switch the bass off and on and read it again. If it still fails, the sound may be damaged: restore it from a backup.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +57,7 @@ pub fn read_blocks<L: Link>(
     if !session.allows(Operation::VariaxIdentity) || !session.allows(Operation::VariaxSlotRead) {
         return Err("Variax Bass requires identity and read permission.".into());
     }
-    let identified = identify_if_present_cancellable(session, None, &stopping)?
+    let identified = identify_if_present_cancellable(session, IDENTITY_RETRY, &stopping)?
         .ok_or("No Variax Bass identity reply.")?;
     let identity = identified.identity;
     if !identity.is_line6()
@@ -88,18 +94,46 @@ pub(super) fn fetch_block<L: Link>(
     let interrupted = |error| format!("{slot}: {error} {INTERRUPTED}");
     // Shortly after power-on or a sound change the bass can answer with a
     // complete reply whose contents are wrong. Its reply has ended, so the same
-    // read is safe to repeat. A missing or cut reply is never repeated: the
-    // bass may still be waiting inside it.
+    // read is safe to repeat. So is a reply that a stalled USB input damaged,
+    // once the stall is cleared and the rest has been read. Any other missing
+    // or cut reply is never repeated: the bass may still be waiting inside it.
     for _ in 1..ATTEMPTS {
-        let reply = fetch_reply(session, slot, stopping).map_err(interrupted)?;
-        if let Ok(block) = BassBlock::decode(member, slot, &reply) {
-            return Ok(block);
+        match fetch_reply(session, slot, stopping) {
+            Ok(reply) => {
+                if let Ok(block) = BassBlock::decode(member, slot, &reply) {
+                    return Ok(block);
+                }
+            }
+            Err(error) if session.link.clear_input_stall() => {
+                check_cancel(stopping).map_err(interrupted)?;
+                drain(session).map_err(|_| interrupted(error))?;
+            }
+            Err(error) => return Err(interrupted(error)),
         }
         session.link.pause(RETRY_DELAY);
         check_cancel(stopping)?;
     }
     let reply = fetch_reply(session, slot, stopping).map_err(interrupted)?;
     BassBlock::decode(member, slot, &reply).map_err(|error| format!("{slot}: {error} {INVALID}"))
+}
+
+/// Read and drop the rest of a damaged reply until the bass falls silent.
+fn drain<L: Link>(session: &mut Session<L>) -> Result<(), String> {
+    let start = session.link.elapsed();
+    let mut last = start;
+    while session.link.elapsed() - last < DRAIN_QUIET {
+        if session.link.elapsed() - start > DRAIN_LIMIT {
+            return Err("The bass did not stop sending.".into());
+        }
+        match session.link.read(POLL) {
+            Ok(None) => {}
+            Ok(Some(_)) => last = session.link.elapsed(),
+            Err(error) if !session.link.clear_input_stall() => return Err(error),
+            Err(_) => last = session.link.elapsed(),
+        }
+    }
+    session.discard_identity_input(&mut IdentityInput::default());
+    Ok(())
 }
 
 fn fetch_reply<L: Link>(

@@ -33,6 +33,10 @@ struct Fake<'a> {
     requests: Vec<Vec<u8>>,
     replies: VecDeque<Vec<u8>>,
     cancel_on_read: Option<&'a Cell<bool>>,
+    /// Packets left before each USB stall, and whether the last read stalled.
+    stalls: VecDeque<usize>,
+    stalled: bool,
+    clearable: bool,
 }
 
 impl Link for Fake<'_> {
@@ -60,6 +64,15 @@ impl Link for Fake<'_> {
 
     fn read(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
         self.now += wait;
+        if let Some(left) = self.stalls.front_mut() {
+            if *left == 0 {
+                self.stalls.pop_front();
+                self.replies.pop_front();
+                self.stalled = true;
+                return Err("USB read: Pipe error".into());
+            }
+            *left -= 1;
+        }
         let reply = self.replies.pop_front();
         if self.requests.len() > 1
             && let Some(stop) = self.cancel_on_read
@@ -69,12 +82,64 @@ impl Link for Fake<'_> {
         Ok(reply)
     }
 
+    fn clear_input_stall(&mut self) -> bool {
+        std::mem::take(&mut self.stalled) && self.clearable
+    }
+
     fn elapsed(&self) -> Duration {
         self.now
     }
 
     fn pause(&mut self, duration: Duration) {
         self.now += duration;
+    }
+}
+
+/// Replies to each request when it arrives, after ignoring the first `silent`.
+struct Answering {
+    silent: usize,
+    inner: Fake<'static>,
+}
+
+impl Link for Answering {
+    fn path(&self) -> Path {
+        self.inner.path()
+    }
+
+    fn route_class(&self) -> RouteClass {
+        self.inner.route_class()
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.inner.write(bytes)?;
+        if self.silent > 0 {
+            self.silent -= 1;
+        } else if bytes == identity::REQUEST {
+            self.inner.replies.push_back(identity(6));
+        } else {
+            let slot = BassSlot::stored(bytes[7]).unwrap();
+            let reply = reply(6, slot);
+            self.inner
+                .replies
+                .extend(reply.chunks(128).map(<[u8]>::to_vec));
+        }
+        Ok(())
+    }
+
+    fn read(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
+        self.inner.read(wait)
+    }
+
+    fn clear_input_stall(&mut self) -> bool {
+        self.inner.clear_input_stall()
+    }
+
+    fn elapsed(&self) -> Duration {
+        self.inner.elapsed()
+    }
+
+    fn pause(&mut self, duration: Duration) {
+        self.inner.pause(duration);
     }
 }
 
@@ -121,6 +186,9 @@ fn every_read_has_the_same_read_only_transcript_on_each_route() {
                     requests: Vec::new(),
                     replies,
                     cancel_on_read: None,
+                    stalls: VecDeque::new(),
+                    stalled: false,
+                    clearable: false,
                 };
                 let mut log = Quiet;
                 let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
@@ -162,6 +230,9 @@ fn failed_and_cancelled_reads_stop_before_the_next_slot() {
                     requests: Vec::new(),
                     replies: std::iter::once(identity(member)).chain(payload).collect(),
                     cancel_on_read: cancelled.then_some(&stop),
+                    stalls: VecDeque::new(),
+                    stalled: false,
+                    clearable: false,
                 };
                 let mut log = Quiet;
                 let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
@@ -205,6 +276,9 @@ fn a_complete_but_invalid_reply_is_read_again_and_never_accepted() {
                     .chain(std::iter::once(valid.clone()))
                     .collect(),
                 cancel_on_read: None,
+                stalls: VecDeque::new(),
+                stalled: false,
+                clearable: false,
             };
             let mut log = Quiet;
             let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
@@ -221,5 +295,71 @@ fn a_complete_but_invalid_reply_is_read_again_and_never_accepted() {
             requests.extend(vec![read_request(first).to_vec(); attempts]);
             assert_eq!(fake.requests, requests, "{route:?}");
         }
+    }
+}
+
+/// A Bass 705 behind the Variax USB Interface stalled the input endpoint in
+/// the middle of a reply on Windows.
+#[test]
+fn a_reply_damaged_by_a_usb_stall_is_drained_and_read_again() {
+    let first = BassSlot::stored(0x40).unwrap();
+    let valid = reply(6, first);
+    for route in ROUTES {
+        for (clearable, stalls, attempts, passes) in [
+            (true, vec![10], 2, true),
+            (true, vec![10, 3], 2, true),
+            (false, vec![10], 1, false),
+        ] {
+            let mut fake = Answering {
+                silent: 0,
+                inner: Fake {
+                    route,
+                    now: Duration::ZERO,
+                    requests: Vec::new(),
+                    replies: VecDeque::new(),
+                    cancel_on_read: None,
+                    stalls: stalls.into(),
+                    stalled: false,
+                    clearable,
+                },
+            };
+            let mut log = Quiet;
+            let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
+            let result = read_blocks(&mut session, Read::Slot(first), || false);
+            if passes {
+                assert_eq!(result.unwrap()[0].encode_reply(), valid);
+            } else {
+                let error = result.unwrap_err();
+                assert!(error.contains("Pipe error") && error.contains(INTERRUPTED));
+            }
+            let mut requests = vec![identity::REQUEST.to_vec()];
+            requests.extend(vec![read_request(first).to_vec(); attempts]);
+            assert_eq!(fake.inner.requests, requests, "{route:?}");
+        }
+    }
+}
+
+#[test]
+fn a_missed_identity_request_is_sent_once_more() {
+    for (silent, sent) in [(1, 3), (2, 2)] {
+        let first = BassSlot::stored(0x40).unwrap();
+        let mut fake = Answering {
+            silent,
+            inner: Fake {
+                route: RouteClass::WindowsVariaxUsbInterface,
+                now: Duration::ZERO,
+                requests: Vec::new(),
+                replies: VecDeque::new(),
+                cancel_on_read: None,
+                stalls: VecDeque::new(),
+                stalled: false,
+                clearable: false,
+            },
+        };
+        let mut log = Quiet;
+        let mut session = Session::new(&mut fake, &ReadOnly, &mut log);
+        let result = read_blocks(&mut session, Read::Slot(first), || false);
+        assert_eq!(result.is_ok(), silent == 1);
+        assert_eq!(fake.inner.requests.len(), sent);
     }
 }

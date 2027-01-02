@@ -136,9 +136,18 @@ different data is a failure, and the store is never repeated. Once the message
 starts it cannot be cancelled. `bass-live-edit` sends `filters` (`28`),
 `levels` (`15`) or `enables` (`40`). `enables` also refuses a capture that
 holds the power-on value of word 1. `2E`, `2F`, `37` and `4C` are not used.
-The Workbench writes are untested on hardware; the
-[test card](../test-cards/variax-bass-write-test-card.md) covers them. The
-confirmed results above come from the contributor's own test tools.
+
+On 2 January 2027 a contributor's Bass 705 accepted a Workbench store in U12
+red, which read back equal. Each live edit changed only its own words in the
+active buffer, and a program change restored them (confirmed). The check after
+the next store stopped on a USB input stall. The
+[test card](../test-cards/variax-bass-write-test-card.md) covers the full run.
+
+On Windows, the Variax USB Interface sometimes stalls its input in the middle of
+a reply (`USB read: Pipe error`), and the bass sometimes misses the first
+identity request on a new link. The Workbench clears the stall, reads until the
+bass is silent and repeats the same read, at most three reads in all. It sends a
+missed identity request once more. Writes are never repeated.
 
 ## Model block
 

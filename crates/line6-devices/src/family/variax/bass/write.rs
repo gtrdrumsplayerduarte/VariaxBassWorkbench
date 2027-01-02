@@ -7,7 +7,7 @@
 
 use super::{
     BassBlock, BassSlot, HEADER, INTERRUPTED, MEMBER_BASS_705,
-    device::{check_cancel, fetch_block},
+    device::{IDENTITY_RETRY, check_cancel, fetch_block},
 };
 use crate::{
     family::variax::{BRIDGE_CHUNK, IDENTITY_FAMILY, identify_if_present_cancellable},
@@ -242,7 +242,7 @@ pub fn send_live<L: Link>(
     session
         .link
         .pause(transmission(request.bytes().len()) + LIVE_SETTLE);
-    identify_if_present_cancellable(session, None, &|| false)
+    identify_if_present_cancellable(session, IDENTITY_RETRY, &|| false)
         .and_then(|answer| {
             answer.ok_or_else(|| "The bass did not answer after the live edit.".into())
         })
@@ -272,7 +272,7 @@ fn admit<L: Link>(
     {
         return Err(format!("Variax Bass writes are not permitted. {NOT_SENT}"));
     }
-    let identified = identify_if_present_cancellable(session, None, stopping)?
+    let identified = identify_if_present_cancellable(session, IDENTITY_RETRY, stopping)?
         .ok_or("No Variax Bass identity reply.")?;
     let identity = identified.identity;
     if !identity.is_line6()

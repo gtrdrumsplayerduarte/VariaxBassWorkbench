@@ -96,6 +96,7 @@ pub struct UsbInterfaceLink<Rig = Option<DeviceLock>> {
     #[cfg(windows)]
     windows_epoch: Option<u64>,
     opened: Instant,
+    input_stalled: bool,
     detached: bool,
     claimed: bool,
     finished: bool,
@@ -262,6 +263,7 @@ impl<Rig> UsbInterfaceLink<Rig> {
             #[cfg(windows)]
             windows_epoch: None,
             opened: Instant::now(),
+            input_stalled: false,
             detached: false,
             claimed: false,
             finished: false,
@@ -828,12 +830,25 @@ impl<Rig> Link for UsbInterfaceLink<Rig> {
         }
         #[cfg(windows)]
         self.check_windows_epoch()?;
+        let mut stalled = false;
         let read = read_packet(self.spec, wait, |endpoint, packet, timeout| {
-            self.handle.read_interrupt(endpoint, packet, timeout)
+            let read = self.handle.read_interrupt(endpoint, packet, timeout);
+            stalled = matches!(read, Err(rusb::Error::Pipe));
+            read
         });
+        self.input_stalled = stalled;
         #[cfg(windows)]
         self.check_windows_epoch()?;
         read
+    }
+
+    fn clear_input_stall(&mut self) -> bool {
+        #[cfg(windows)]
+        if self.check_windows_epoch().is_err() {
+            return false;
+        }
+        std::mem::take(&mut self.input_stalled)
+            && self.handle.clear_halt(self.spec.endpoint_in).is_ok()
     }
 
     fn elapsed(&self) -> Duration {
