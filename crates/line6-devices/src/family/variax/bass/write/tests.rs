@@ -178,7 +178,7 @@ fn store(fake: &mut Fake, target: BassSlot, block: &BassBlock) -> Result<(), Str
 fn a_store_sends_the_whole_block_then_confirms_and_reads_the_slot_back() {
     let block = block();
     let target = slot(0x57);
-    let mut expected = vec![0xf0, 0, 1, 0x0c, 7, 0, 0x45, 0x57];
+    let mut expected = vec![0xf0, 0, 1, 0x0c, 7, 0, 0x45, 0x17];
     expected.extend(nibbles(block.words()));
     expected.push(0xf7);
     assert_eq!(expected.len(), 8 + 1275 * 6 + 1);
@@ -362,4 +362,16 @@ fn another_device_or_firmware_or_a_cancelled_write_gets_only_the_identity_reques
     let mut session = Session::new(&mut fake, &STORE, &mut log);
     store_block(&mut session, target, &block, || started.get()).unwrap();
     assert!(started.get());
+}
+
+/// Firmware 2.01 P:001158: the temporary copy goes to sector `3C + index / 20`
+/// with the upper half of the flash selected.
+#[test]
+fn a_store_reaches_its_own_slot_and_never_uses_a_sound_for_its_copy() {
+    for value in 0x40..=0x57 {
+        let index = store_index(slot(value));
+        assert_eq!(index | 0x40, value);
+        let copy = (0x3c + index / 20) | 0x40;
+        assert!((0x7c..=0x7d).contains(&copy), "{value:02X}: {copy:02X}");
+    }
 }

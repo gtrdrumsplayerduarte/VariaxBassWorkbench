@@ -38,7 +38,7 @@ message. `0x16` is an empty handler.
 | Op | Payload | Effect | Status |
 | --- | --- | --- | --- |
 | `44 idx` | – | Read. `7F` = active buffer, `40–57` = U1–U12, `58–6F` = factory. Reply `45 idx` + 1275 words | confirmed |
-| `45 idx` | 1275 words | Writes the active buffer; with a correct checksum stores slot `idx` and replies `71`, otherwise replies `72` without storing. The bass then reloads the current program from flash | confirmed |
+| `45 idx` | 1275 words | Writes the active buffer; with a correct checksum stores slot `idx` (send `00`–`17`, see below) and replies `71`, otherwise replies `72` without storing. The bass then reloads the current program from flash | confirmed |
 | `28` | words 1115–1205 | Both pickup filters, RAM only | confirmed |
 | `15` | words 562–567 | Per-string model levels, RAM only | confirmed |
 | `40` | word 1 masked with `0x29BFFF` | Block enables, RAM only | confirmed |
@@ -49,6 +49,14 @@ message. `0x16` is an empty handler.
 | `60`, `62`, `63`, `67` | – | Firmware load, flash programming from sector 0, erase of sectors 0x3F–0x7F | never sent |
 
 ### Store path (`45` → P:001158)
+
+**Send index `00`–`17`, never `40`–`57`.** The temporary copy goes to sector
+`3C + idx / 20` with PE4 set (P:001163–P:00117E). The bass saves its own sounds
+with `00`–`17`, which puts the copy in the free sectors `7C` and `7D`. With
+`50`–`57` the copy goes to sector `40`, which is U1 green, and the store ends by
+erasing it (code). On a Bass 705, U1 green read all `FF` after stores to `57`
+(confirmed). PE4 makes `17` and `57` the same slot; a `44 04` read has shown the
+same mapping (confirmed). The 700 has the same code at P:00112F.
 
 With PE4 set, the store programs a temporary copy, writes a marker, erases the
 slot's sector, programs the slot and erases the copy again: about one second.

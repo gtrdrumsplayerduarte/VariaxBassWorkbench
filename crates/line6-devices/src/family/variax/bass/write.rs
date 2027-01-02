@@ -113,10 +113,19 @@ impl<'a> Store<'a> {
     }
 }
 
+/// The index a store sends: `00`–`17`, as the bass sends itself when its player
+/// saves a sound. The store keeps a temporary copy in sector
+/// `7C + index / 20` and erases it at the end. With `50`–`57` that sector is
+/// `40`, so a store in U9–U12 erased U1 green on a real Bass 705. The store
+/// selects the upper half of the flash, so `17` and `57` are the same slot.
+const fn store_index(slot: BassSlot) -> u8 {
+    slot.value() & 0x3f
+}
+
 impl Request for Store<'_> {
     fn bytes(self) -> Vec<u8> {
         let mut out = message(0x45);
-        out.push(self.slot.value());
+        out.push(store_index(self.slot));
         // The last word is the checksum. Every block holds a matching one.
         push_words(&mut out, self.block.words().iter().copied());
         out.push(0xf7);
