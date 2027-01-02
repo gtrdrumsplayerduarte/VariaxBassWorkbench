@@ -1,6 +1,6 @@
 # Variax Bass store and live-edit contributor test
 
-For [#723](https://github.com/guirossibrum/VariaxWorkbench/issues/723). This card is for a contributor using their own Variax Bass 705 with firmware 2.01 on a direct Variax USB Interface with WinUSB on Windows. The Workbench write paths are **untested on hardware**. Follow the [safety disclaimer](../../README.md#safety). The store writes to the bass.
+For [#723](https://github.com/guirossibrum/VariaxWorkbench/issues/723). This card is for a contributor using their own Variax Bass 705 with firmware 2.01 on a direct Variax USB Interface with WinUSB on Windows. The commands `bass-store` and `bass-live-edit` passed on a Bass 705 on 2 January 2027; the app menus that use them are **untested on hardware**. Follow the [safety disclaimer](../../README.md#safety). The store writes to the bass.
 
 ## Prepare a local test build
 

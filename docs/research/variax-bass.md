@@ -56,7 +56,8 @@ with `00`–`17`, which puts the copy in the free sectors `7C` and `7D`. With
 `50`–`57` the copy goes to sector `40`, which is U1 green, and the store ends by
 erasing it (code). On a Bass 705, U1 green read all `FF` after stores to `57`
 (confirmed). PE4 makes `17` and `57` the same slot; a `44 04` read has shown the
-same mapping (confirmed). The 700 has the same code at P:00112F.
+same mapping (confirmed). Stores sent as `17` changed U12 red and left U1 green
+intact (confirmed). The 700 has the same code at P:00112F.
 
 With PE4 set, the store programs a temporary copy, writes a marker, erases the
 slot's sector, programs the slot and erases the copy again: about one second.
@@ -145,11 +146,13 @@ starts it cannot be cancelled. `bass-live-edit` sends `filters` (`28`),
 `levels` (`15`) or `enables` (`40`). `enables` also refuses a capture that
 holds the power-on value of word 1. `2E`, `2F`, `37` and `4C` are not used.
 
-On 2 January 2027 a contributor's Bass 705 accepted a Workbench store in U12
-red, which read back equal. Each live edit changed only its own words in the
-active buffer, and a program change restored them (confirmed). The check after
-the next store stopped on a USB input stall. The
-[test card](../test-cards/variax-bass-write-test-card.md) covers the full run.
+On 2 January 2027 a contributor's Bass 705 passed the full run on Windows with
+the Variax USB Interface: a repaired U1 green, two stores in U12 red, and all 48
+slots equal to the backup afterwards (confirmed). Each live edit changed only
+its own words in the active buffer, and a program change restored them. A large
+level change was heard and then undone by a program change (confirmed). The
+filter and enable changes in the run were too small to hear. The
+[test card](../test-cards/variax-bass-write-test-card.md) covers the run.
 
 On Windows, the Variax USB Interface sometimes stalls its input in the middle of
 a reply (`USB read: Pipe error`), and the bass sometimes misses the first
